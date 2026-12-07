@@ -78,9 +78,9 @@ $WorkDir = Get-PackagePath 'work'
 $BaseCompose = Get-PackagePath 'work/compose-base/docker-compose.yml'
 $RunsDir = Get-PackagePath 'results/runs'
 $ExpectedHashes = [ordered]@{
-  'inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip' = '4e5ec0411a5e752b6dfecd8bbf48e0763bcc533b1163286090d2955f5580ea81'
-  'inputs/alert-engine-real-infra-verification-kit.zip'                      = 'cfd5de50ebe3c05d6d61d533378642f1236149be5664efc39992a69a2aa71d46'
-  'inputs/audit-real-infra-verification-kit.zip'                             = '5adc8908db461ab507fe686395a9e922b22e9b7cb4e96abc2cba8cfb340f028d'
+  'inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip' = 'd4bf0744afc4377e280b84cc691a6bca60cb919149b461a6c09f2071039a2b74'
+  'inputs/alert-engine-real-infra-verification-kit.zip'                      = '5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d'
+  'inputs/audit-real-infra-verification-kit.zip'                             = 'ab4ccd296824839c2a7633989130bc28849d246035f8de2b02af7c412447abcc'
 }
 $Services = [ordered]@{
   postgres    = @{ Container = 'fddp-postgres'; Image = 'postgres:16-alpine' }

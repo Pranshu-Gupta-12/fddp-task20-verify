@@ -117,6 +117,7 @@ waitfor() { # <seconds> <description> <command...>
   log "timed out after ${secs}s waiting for: $what"; return 1
 }
 qeq() { [ "$(q "$1")" = "$2" ]; }
+qge() { [ "$(q "$1")" -ge "$2" ]; }
 
 # start <name> <binary> [VAR=value ...]: a clean environment (env -i) holding
 # only the listed variables, so no trust store, proxy or credential is
@@ -488,7 +489,7 @@ check 82.2 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
 
 start worker "$WRK" "${WENV[@]}"
 n=(); r=PASS
-waitfor "$WAIT" "8 dispatches delivered after restart" bash -c "[ \$(PGPASSWORD='$POSTGRES_ADMIN_PASSWORD' psql -h $PGH -p $PGP -U $ADM -d $DB -qAtX -c \"SELECT count(*) FROM notification_dispatches WHERE status <> 'delivered'\") = 0 ]" || r=FAIL
+waitfor "$WAIT" "8 dispatches delivered after restart" qeq "SELECT count(*) FROM notification_dispatches WHERE status <> 'delivered'" 0 || r=FAIL
 waitfor 60 "dispatch lag 0" bash -c "[ \"\$('$NS' group-lag '$KAFKA' notification-dispatch notifications.dispatch)\" = lag=0 ]"
 lag=$(lag_dispatch); [ "$lag" = lag=0 ] || { r=FAIL; n+=("after restart $lag"); }
 snapshot_deliveries
@@ -506,7 +507,7 @@ T824=$(q "SELECT clock_timestamp()")
 alerts_for "$TA" c1 c2
 waitfor "$WAIT" "4 new dispatches" qeq "SELECT count(*) FROM notification_dispatches" $((OLD + 4))
 NEW824=$(q "SELECT id FROM notification_dispatches WHERE tenant_id = '$TA' AND created_at > '$T824' ORDER BY id")
-if waitfor 90 "a dispatch in flight" bash -c "[ \$(PGPASSWORD='$POSTGRES_ADMIN_PASSWORD' psql -h $PGH -p $PGP -U $ADM -d $DB -qAtX -c \"SELECT count(*) FROM notification_dispatches WHERE status = 'in_flight'\") -ge 1 ]"; then
+if waitfor 90 "a dispatch in flight" qge "SELECT count(*) FROM notification_dispatches WHERE status = 'in_flight'" 1; then
   stop_kill worker
   D=$(q "SELECT id FROM notification_dispatches WHERE status = 'in_flight' ORDER BY id")
   echo '{"delay_ms":0,"plans":{}}' > "$PRIV/receiver-control.json"
@@ -514,7 +515,7 @@ if waitfor 90 "a dispatch in flight" bash -c "[ \$(PGPASSWORD='$POSTGRES_ADMIN_P
   mv "$LOGS/worker.log" "$LOGS/worker-2.log"
   start worker "$WRK" "${WENV[@]}"
   n=(); r=PASS
-  waitfor $((WAIT + 60)) "every dispatch delivered after the crash" bash -c "[ \$(PGPASSWORD='$POSTGRES_ADMIN_PASSWORD' psql -h $PGH -p $PGP -U $ADM -d $DB -qAtX -c \"SELECT count(*) FROM notification_dispatches WHERE status <> 'delivered'\") = 0 ]" \
+  waitfor $((WAIT + 60)) "every dispatch delivered after the crash" qeq "SELECT count(*) FROM notification_dispatches WHERE status <> 'delivered'" 0 \
     || { r=FAIL; n+=("$(q "SELECT count(*) FROM notification_dispatches WHERE status <> 'delivered'") not delivered"); }
   waitfor 90 "dispatch lag 0" bash -c "[ \"\$('$NS' group-lag '$KAFKA' notification-dispatch notifications.dispatch)\" = lag=0 ]"
   lag=$(lag_dispatch); [ "$lag" = lag=0 ] || { r=FAIL; n+=("$lag"); }
@@ -707,7 +708,7 @@ if [ "$s2" != PASS ]; then n+=("S-2 $s2"); if [ "$r" = PASS ]; then if [ "$s2" =
 check 84.4 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
 
 # final snapshots for the evidence (counts only; no bodies, no recipients)
-q "SELECT channel_type||' '||status||' '||coalesce(last_result_code,'-')||' '||count(*) FROM notification_dispatches GROUP BY 1 ORDER BY 1" > "$WORK/db-dispatch-status.txt" 2>&1
+q "SELECT channel_type||' '||status||' '||coalesce(last_result_code,'-')||' '||count(*) FROM notification_dispatches GROUP BY channel_type, status, last_result_code ORDER BY 1" > "$WORK/db-dispatch-status.txt" 2>&1
 q "SELECT 'outbox rows='||count(*)||' published='||count(published_at)||' quarantined='||count(quarantined_at)||' max_attempts='||coalesce(max(attempts),0) FROM notification_outbox" > "$WORK/db-outbox.txt" 2>&1
 q "SELECT 'quarantine rows='||count(*) FROM notification_quarantine" >> "$WORK/db-outbox.txt" 2>&1
 for t in alerts.triggered notifications.dispatch drift.metrics.computed; do echo "$t $("$NS" topic-describe "$KAFKA" "$t")"; done > "$WORK/topics-after.txt"
