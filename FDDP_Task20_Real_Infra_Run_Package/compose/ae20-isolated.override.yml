@@ -1,0 +1,38 @@
+# compose/ae20-isolated.override.yml — Run A isolation (Task 20 run package)
+#
+# Applied on top of the checkpoint's UNCHANGED tools/local-dev-stack/
+# docker-compose.yml (SHA-256 3e34131f..., extracted from the pinned
+# checkpoint ZIP by the launcher) as compose project "fddp-ae20":
+#
+#   docker compose -p fddp-ae20 -f work/compose-base/docker-compose.yml \
+#     -f compose/ae20-isolated.override.yml up -d --wait postgres timescaledb kafka [minio]
+#
+# * The project network is INTERNAL: no container on it (including the
+#   runner) can reach the internet, a corporate network or any shared
+#   service. Images and Go modules are fetched only at build time.
+# * Every host port is REMOVED ("!reset []"): nothing is published on any
+#   host interface. Troubleshoot with "docker exec" / "docker logs".
+# * Credentials come from the launcher's per-run random values (compose
+#   interpolation of POSTGRES_PASSWORD, TIMESCALE_PASSWORD,
+#   MINIO_ROOT_PASSWORD); the checkpoint's "_local_only" defaults are never
+#   used because the launcher always sets them.
+#
+# Requires Docker Compose >= 2.24.4 ("!reset"). The launcher checks the
+# version and the merged configuration (no published port, internal
+# network) before it starts anything.
+
+networks:
+  default:
+    internal: true
+
+services:
+  postgres:
+    ports: !reset []
+  timescaledb:
+    ports: !reset []
+  kafka:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  minio:
+    ports: !reset []

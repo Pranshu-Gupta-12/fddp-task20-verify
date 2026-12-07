@@ -1,0 +1,198 @@
+# PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
+
+| Field | Value |
+|---|---|
+| Purpose | External real-infrastructure verification of Task 20: NS-81 to NS-85, NS-86 (with Task 19 AE-55), optional AE-79, supplementary S-1 to S-6 |
+| Design record | `Task_20_External_Verification_Kit_Proposal.md`, SHA-256 `bedd0c1cdbb101822c5e98e7cfe228b51d54121c25dc822489d5e24ec2875bb6`. Approved by the owner with Q1–Q6 and conditions 1–10. Preserved unchanged and **not** copied into this package. |
+| Status | **Implemented; not executed on real infrastructure.** NS-81 to NS-86, AE-55 and AE-79 are **NOT RUN**. Task 20 remains **implemented; pending external verification**. |
+| Repository | **Not modified.** No application, test, migration, compose, workflow or document file was changed. The checkpoint is used read-only, and its 415-file tree is re-verified before and after every run. |
+| Prepared | 2026-10-21; audited and corrected 2026-10-21 (§8) |
+
+## 1. Pinned inputs (verified by both launchers and inside the runner image)
+
+| File | SHA-256 | Origin |
+|---|---|---|
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `4e5ec0411a5e752b6dfecd8bbf48e0763bcc533b1163286090d2955f5580ea81` | Task 20 checkpoint after Amendment A2 (415 files; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/alert-engine-real-infra-verification-kit.zip` | `cfd5de50ebe3c05d6d61d533378642f1236149be5664efc39992a69a2aa71d46` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
+| `inputs/audit-real-infra-verification-kit.zip` | `5adc8908db461ab507fe686395a9e922b22e9b7cb4e96abc2cba8cfb340f028d` | Task 19 audit kit, **unchanged** (optional AE-79 only) |
+
+The compose base file is `tools/local-dev-stack/docker-compose.yml`. It is
+extracted from the pinned checkpoint ZIP at run time, and its SHA-256
+`3e34131fef2bb0a725994b4a9b1b2d3ab7797ede321b7ec4ee777261e1c2b47b` is
+identical to the Task 19 checkpoint's copy.
+
+The previous checkpoint
+`feature-drift-platform-task20-implemented-pending-verification.zip`
+(`dee29c80…c5a2`) and `FDDP_Task19_Real_Infra_Run_Package.zip` (`dd3fcdef…0cbe`)
+remain unchanged in the outputs folder. They are not inputs.
+
+## 2. Files (all new, outside the repository; hashes in `SHA256SUMS.txt`)
+
+The package contains exactly the files allowed by proposal §6.
+
+| Path | Purpose | Origin |
+|---|---|---|
+| `START_HERE.md` | One-page entry: prerequisites, the commands, where results land | New |
+| `RUNBOOK.md` | Steps for Linux, macOS, CI and Windows; isolation; troubleshooting; cleanup; evidence handling | New (replaces Task 19's `WINDOWS_SETUP_AND_RUN.md`) |
+| `PACKAGE_MANIFEST.md`, `SHA256SUMS.txt` | This file; the SHA-256 of every other package file | New |
+| `run-task20-verification.sh` | Linux, macOS and CI launcher: `preflight`, `build`, `run-a`, `run-b`, `all`, `status`, `down`, `clean`. It also serves the runner's stop/start requests. | New |
+| `run-task20-verification.ps1` | Windows launcher with the same steps | New, adapted from the Task 19 PowerShell launcher |
+| `compose/ae20-isolated.override.yml` | Run A: internal network; every host port removed (`!reset []`) | New |
+| `compose/ns20-isolated.override.yml` | Run B: the same isolation, plus the `mailpit` service (STARTTLS required; its certificate comes from a volume the runner fills) | New |
+| `runner/Dockerfile` | Runner image: Go 1.24.7, Python 3.12 with `drift-engine`, `psql`, `curl`. It verifies `SHA256SUMS.txt` (runner and kit files), the inputs and the checkpoint tree. | New, adapted from Task 19 |
+| `runner/expected-inputs.sha256`, `runner/checkpoint-tree.sha256` | Pins the three inputs and the 415-file checkpoint tree | New |
+| `runner/runner-entrypoint.sh` | `run-a` and `run-b`, steps 0–9: secrets, inputs, services and freshness, prep, identity, kit, tree, sanitize, summary | New, adapted from Task 19 |
+| `runner/warm-build.sh` | Builds every Go binary of both runs once, at image build | New, adapted from Task 19 |
+| `runner/service-control.sh` | Stop/start allowlist through signal files | **Verbatim** from the Task 19 package, SHA-256 `6e812eef606a7ab67b4ee480250685f9659092d8b42cf5c90ffc06a7845aae99` |
+| `runner/sanitize.py` | Redacts every per-run value in the output | **Verbatim** from the Task 19 package, SHA-256 `29e7240b676c682c85386198aca59be4c1484ca7353348fc6935e05e1d0abdbd` |
+| `runner/summarize.py` | Computes AE-55 (Run A) and NS-86 (Run B plus Run A). Writes `summary.md` and `summary.json`. Never upgrades a result. | New |
+| `kit/notification-real-infra-verification-kit/verify-notification-real-infra.sh` | Run B: NS-81 to NS-85 and S-1 to S-6, as in proposal §3.2 and §3.3 | New |
+| `kit/notification-real-infra-verification-kit/tools/main.go`, `go.mod.in` | `nskit` (the subcommands are listed in its header). It uses the **shipped** `delivery.VerifySignature`, `DispatchRecordKey`, `DispatchEventID` and `Mailer`, and the dispatch-event protobuf types, from the checkpoint through `replace`. | New |
+| `kit/notification-real-infra-verification-kit/README.md` | Processes, order, PASS rule, procedure readings, evidence files, self-test notice | New |
+| `inputs/` | The three pinned archives (§1) | Copied unchanged |
+| `results/RESULTS_TEMPLATE.md`, `results/runs/README.txt` | The report form; the layout of a run folder | New |
+| `ci/github-actions-example.yml` | Example `workflow_dispatch` job for a **separate disposable repository**. It is not added to the FDDP repository, whose `.github/workflows/**` is frozen. | New |
+| `SELF_TEST_RESULTS.txt` | Kit self-tests against substitutes, labelled **KIT SELF-TEST ONLY — NOT EVIDENCE** | New |
+
+**Not shipped**, because they are not in the §6 allowlist:
+
+- **A `.dockerignore`.** The build context is the whole package (about 2 MB); the image copies only `SHA256SUMS.txt`, `runner/`, `kit/` and `inputs/`.
+- **Optional 127.0.0.1 troubleshooting ports.** No host port is ever published; use `docker logs` or `docker exec`.
+
+## 3. Isolation and safety
+
+| Concern | Mechanism |
+|---|---|
+| Network | `networks.default.internal: true` and `ports: !reset []` for every service. Both launchers check the merged configuration before starting anything, and refuse a published port or a non-internal network. Images and modules are fetched during `build` only. |
+| Targets | The runner hard-codes `postgres`, `timescaledb`, `kafka`, `mailpit` and `minio`, and no environment variable can override them. Each name must resolve to the IP of this project's container (recorded by the launcher in `versions.txt`). Otherwise the mode is "UNVERIFIED STACK (NOT EVIDENCE)", and `summarize.py` turns every result into NOT RUN. |
+| Freshness | The launcher refuses existing `fddp-*` containers and existing `fddp-ae20` / `fddp-ns20` volumes and networks, and checks for pre-existing topics. The runner refuses unexpected databases, a non-empty `fddp`, and (Run B) a pre-existing `alerts.triggered` or `notifications.dispatch`. |
+| Credentials | Passwords are 28 random letters and digits per run, held only by the launcher process. Containers receive them as `-e NAME` and PostgreSQL through `psql \getenv`. The kit's own values (keyring key, signing secrets, OIDC tokens, code, private keys) live in the runner's tmpfs and are deleted before the output is copied. There is no parameter for an external credential or host. |
+| Docker control | The runner has no Docker socket; it runs with `--cap-drop ALL` and `no-new-privileges`. The launcher executes only `docker stop` / `docker start` on `fddp-kafka` (and `fddp-minio` for AE-79), and only for a container of the current project. |
+| Migrations | `migrate.sh` runs only inside the disposable PostgreSQL container, on `ae20_prep` / `ae_realinfra_*` (Run A) and `ns20_prep` / `nt_realinfra_*` (Run B). Migrations `0018`–`0020` are never applied elsewhere. |
+| Cleanup | `down -v` per project after each run; `down` and `clean` steps; the launchers refuse any other project name |
+
+## 4. Run B dependencies (owner condition 2) — from the code
+
+**Question.** Do NS-81's real alert-engine evaluator and relay need
+TimescaleDB, or any service beyond PostgreSQL and Kafka?
+
+**Answer: no.** Run B needs only **postgres + kafka + mailpit**, and Run A
+keeps TimescaleDB because AE-65's stream-worker writes there. The
+acceptance criteria are unchanged. The evidence comes from the pinned
+checkpoint:
+
+1. **Configuration** (`workers/alert-engine/config.go`, `loadConfig`). It reads only:
+   - `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`;
+   - `ALERT_RELAY_POSTGRES_USER`, `ALERT_RELAY_POSTGRES_PASSWORD` (the relay role, on the **same** host and database);
+   - `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_OPERATION_TIMEOUT`;
+   - `ALERT_ENGINE_EVALUATOR_ENABLED`, `ALERT_ENGINE_RELAY_ENABLED`, `ALERT_ENGINE_MAX_POLL_RECORDS`, `ALERT_ENGINE_DEFAULT_SUPPRESSION_WINDOW`;
+   - `ALERT_RELAY_POLL_INTERVAL`, `DB_OPERATION_TIMEOUT`, `ALERTS_TOPIC_PARTITIONS`, `ALERTS_TOPIC_REPLICATION_FACTOR`.
+
+   There is no `TIMESCALE_*`, Redis, S3/MinIO or bridge variable.
+2. **Startup** (`main.go`, `run`). The evaluator opens one pgx pool (`cfg.Postgres`) and one Kafka consumer (`drift.metrics.computed`, group `alert-engine`). The relay opens one pgx pool (`cfg.Relay`) and one producer, and ensures `alerts.triggered`.
+3. **Tables** (`repository_pgx.go`, `relay.go`): `alert_rules`, `model_versions`, `alert_rule_evaluations`, `alerts`, `alert_event_outbox` and `alert_engine_quarantine`, plus `audit_outbox` written by `packages/audit` `Recorder.Record` inside the same transaction. These are all OLTP tables from migrations 0001–0019, with no TimescaleDB hypertable. `audit_outbox` delivery to MinIO is a separate relay (AE-79) that Run B does not run.
+4. **Measurement source.** NS-81.4 produces `DriftMetricsComputedEvent` records directly with `aekit produce-measurements` (the Task 19 kit's own tool, also used by AE-66 to AE-68). No stream-worker, Python bridge or TimescaleDB is involved. Only AE-65 uses the stream-worker, and that is in Run A.
+5. **Other Run B components.** A search of every non-test, non-generated Go file in these modules for `TIMESCALE`, `REDIS`, `MINIO`, `S3_`, `drift_metrics` and `BRIDGE_` finds 0 files:
+   - `apps/notification-service`
+   - `workers/notification-dispatch-worker`
+   - `workers/alert-engine`
+   - `packages/notification-delivery`
+   - `packages/audit`
+   - `packages/auth-middleware`
+   - `packages/rbac-policy`
+6. **Executed.** In the Run B kit self-test (substitutes, not evidence), the real evaluator and relay produced the 3 NS-81 alerts using only one PostgreSQL 16 cluster and a broker.
+
+**Effect on the design:**
+
+- Run B's stack is postgres, kafka and mailpit. The override still neutralizes the ports of the other base services, which Run B never starts.
+- The runner skips step 4 (TimescaleDB prep) in Run B.
+- Identity is checked for `postgres`, `kafka` and `mailpit`.
+
+## 5. Mailpit verification (owner condition 3)
+
+**Pin:** `axllent/mailpit:v1.31.3`. That is source tag `v1.31.3`, commit
+`ae3d9e20e410bf2af1c1b7292bc3b8491b41b30a`, committed 2026-09-27, more than
+two weeks before this package.
+
+**What was verified:**
+
+- **Source** (cloned from `github.com/axllent/mailpit`, tag `v1.31.3`):
+  - **STARTTLS configuration:** `--smtp-tls-cert`, `--smtp-tls-key` and `--smtp-require-starttls`, and their environment forms `MP_SMTP_TLS_CERT`, `MP_SMTP_TLS_KEY` and `MP_SMTP_REQUIRE_STARTTLS` (`cmd/root.go`). Also `MP_SMTP_BIND_ADDR`, `MP_UI_BIND_ADDR`, `MP_MAX_MESSAGES` and `MP_DISABLE_VERSION_CHECK`.
+  - **Refusal without a certificate:** `config/config.go:459` — "STARTTLS cannot be required without an SMTP TLS certificate and key".
+  - **Enforcement:** `internal/smtpd/main.go:284` sets `srv.TLSRequired = config.SMTPRequireSTARTTLS`. `internal/smtpd/smtpd.go:433/497/543` answer "530 5.7.0 Must issue a STARTTLS command first".
+  - **REST routes** (`server/server.go`):
+    - `GET api/v1/messages` (221)
+    - `DELETE api/v1/messages` (223)
+    - `GET api/v1/search` (224)
+    - `GET api/v1/message/{id}/headers` (233)
+    - `GET api/v1/message/{id}/raw` (234)
+    - `GET api/v1/info` (242)
+  - **Image build:** the image is built by `.github/workflows/build-docker.yml` from the same tag (an Alpine base with `/bin/sh`, entrypoint `/mailpit`, healthcheck `/mailpit readyz`).
+- **Release binary, executed here.** The official release asset `mailpit-linux-amd64.tar.gz` of v1.31.3:
+  - tarball SHA-256 `e98b9a8d9622417a6988b736f7d3246e94bad4fed48ad3c604e60d72569f8cc7`;
+  - `mailpit` binary SHA-256 `7e901e56db7008598963ac590b2f7c9f2b35ae4f36e1fba0285003964ebae21d`; it reports `v1.31.3`;
+  - arm64 tarball, downloaded but not executed: `4dc59d428dd94fb9840326ecdff4f49f3f795b3616657fed592436b1a240bb2e`;
+  - the project publishes no checksum file.
+
+  Run with a kit-CA certificate and `MP_SMTP_REQUIRE_STARTTLS=true`:
+  - it refused to start when STARTTLS was required without a certificate;
+  - EHLO advertised STARTTLS;
+  - `MAIL FROM` before STARTTLS was answered `530 5.7.0 Must issue a STARTTLS command first`;
+  - STARTTLS verified against the kit CA (TLS 1.3);
+  - the message was accepted;
+  - `GET /api/v1/messages`, `/message/{ID}/raw`, `/message/{ID}/headers`, `/search` and `DELETE /api/v1/messages` all answered as used by the kit.
+
+  The kit self-tests then ran this binary as the SMTP sink, with the FDDP API and worker set to `SMTP_REQUIRE_STARTTLS=true`.
+- **Not verifiable here: the image itself.** Docker Hub and ghcr are unreachable from this environment, so the image's registry digest could not be resolved and the image was not run. Mitigations:
+  1. The launchers record the pulled image's `RepoDigests` in `versions.txt`.
+  2. `FDDP_NS20_MAILPIT_DIGEST` / `-MailpitDigest` makes them refuse any other digest.
+  3. Every run executes a **runtime capability probe** (`nskit mailpit-probe`) **against the actual container** before NS-85. The probe checks that STARTTLS is advertised, that plaintext `MAIL` is refused with 530, that STARTTLS verifies with the kit CA, and that the API answers. If the probe fails, B0 fails and every NS result is NOT RUN; 85.1 additionally requires all of them.
+
+`SMTP_REQUIRE_STARTTLS=true` is never relaxed: the kit has no option to change it.
+
+## 6. Procedure readings and adaptations (no acceptance criterion changed)
+
+Details are in `kit/notification-real-infra-verification-kit/README.md`.
+
+1. **NS-83.1–83.2.** The relay ensures its topic at startup and exits when the broker is down, so "stop kafka; start the relay" is impossible as written. The kit:
+   - stops the relay;
+   - routes the 8 rows (83.1);
+   - holds those rows back with `available_at` (now + 1 h), the column the retry schedule uses;
+   - starts the relay with the broker up;
+   - stops the broker and confirms it is unreachable (`aekit kafka-check` must fail within 15 s);
+   - only then releases the rows (`available_at` = now), so they come due during the outage.
+
+   If the outage cannot be confirmed, 83.2 and 83.3 are NOT RUN: a simulated or failed outage is never reported as real.
+
+   The 83.2 checks are unchanged: within 60 s of the stop, attempts ≥ 1, relay `stage:"publish"`, worker `stage:"fetch"`, nothing published while down.
+2. **NS-82.2.** "4 new alerts (2 rules × 2 channels)" is read as 4 alerts from 4 new rules, giving 8 dispatches, 8 events and lag 8. Migration 0019 allows one open alert per rule.
+3. **NS-82.4.** 2 alerts (4 dispatches); a 5 s receiver delay; D is read after the SIGKILL. If no dispatch is seen in flight, 82.4 is NOT RUN, never PASS.
+4. **85.1's "refused by the client".** Shown with the shipped `delivery.Mailer` against a loopback SMTP listener without STARTTLS, in addition to Mailpit's 530.
+5. **`smtp-substitute`** (a self-test helper) was not implemented: the pinned Mailpit release binary served as the self-test SMTP sink.
+
+## 7. Checks that remain NOT RUN
+
+Every one of these needs the package to run on a disposable Docker host with registry access.
+
+| Item | Status | Needs |
+|---|---|---|
+| NS-81, NS-82, NS-83, NS-84, NS-85 | **NOT RUN** | Run B on real apache/kafka:3.7.0, postgres:16-alpine, axllent/mailpit:v1.31.3 |
+| NS-86 | **NOT RUN** | NS-81 to NS-85 PASS **and** AE-55 PASS |
+| AE-65, AE-66, AE-67, AE-68 → AE-55 (on the Task 20 checkpoint) | **NOT RUN** | Run A on real Kafka, PostgreSQL and TimescaleDB |
+| AE-79 (optional; never part of NS-86) | **NOT RUN** | Run A with `INCLUDE_AE79=1` (real MinIO) |
+| S-1 to S-6 (supplementary) | **NOT RUN** on real infrastructure | Run B |
+| Runner image build and digest of `axllent/mailpit:v1.31.3` | **NOT RUN** | `build` with Docker Hub access |
+| Launchers end to end (up, run, signals, down) against a real engine | **NOT RUN** | A Docker daemon (only preflight logic was exercised, with a stand-in `docker` CLI) |
+
+## 8. Audit corrections (2026-10-21)
+
+An independent audit of the delivered package (ZIP SHA-256 `bfc9404a05ea4813417f9da9caa2e38659caad469270c28cb35e482cd9f688d0`) found four defects. All were corrected inside this package; no acceptance criterion changed.
+
+| # | File | Defect | Affected | Correction |
+|---|---|---|---|---|
+| F1 | `kit/…/verify-notification-real-infra.sh` | The 8 NS-83 rows came due on a fixed timer (40 s after deferral). A slow `docker stop` could let them publish **before** the outage, giving a false 83.2 FAIL. No check proved the broker was actually down. | NS-83 (83.2, 83.3) | The rows are held back, the outage is **confirmed** (`aekit kafka-check` fails within 15 s), and only then are they released. Without a confirmed outage, 83.2 and 83.3 are NOT RUN, never PASS. |
+| F2 | `runner/summarize.py` | It trusted the kit's criterion line. A results file saying "NS-8x PASS" with a missing or failing sub-check would have been counted as PASS. | NS-81–NS-85, NS-86 | A criterion is PASS only if the kit line says PASS **and** every required sub-check (81.1–81.7, 82.1–82.4, 83.1–83.4, 84.1–84.4, 85.1–85.4) is present and PASS. Otherwise it is FAIL or NOT RUN. |
+| F3 | `run-task20-verification.sh` | Ctrl-C was handled only while the runner ran. A [STOP] or an unexpected error after `compose up` (for example a failed `docker create`) left the stack running, with no cleanup instruction. | Cleanup / isolation | Global INT/TERM trap. An EXIT trap removes the runner and the **active project only** (`fddp-ae20` or `fddp-ns20`) and prints the `down` command. |
+| F4 | `run-task20-verification.ps1` | After an error or Ctrl+C, nothing told the user which package resources might remain. | Cleanup guidance | When the launcher does not finish, the `finally` block lists any remaining `fddp-ae20` / `fddp-ns20` / runner resources and the `-Step Down` command. |
+
+The re-validation results are in `SELF_TEST_RESULTS.txt` §9 (KIT SELF-TEST ONLY — NOT EVIDENCE).

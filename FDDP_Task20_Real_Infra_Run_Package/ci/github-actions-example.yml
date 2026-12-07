@@ -1,0 +1,51 @@
+# ci/github-actions-example.yml — EXAMPLE ONLY.
+#
+# For a SEPARATE, disposable repository (or a later, owner-approved
+# workflow). It is NOT added to the FDDP repository: .github/workflows/** is
+# frozen. Copy the unpacked package into that repository (or download the
+# ZIP in a step) and run this job manually. GitHub-hosted ubuntu runners
+# are disposable VMs with Docker Engine and Compose v2.
+#
+# The job needs outbound access during "build" only (Docker Hub, Go module
+# proxy, GitHub, PyPI); the runs use internal Docker networks.
+name: fddp-task20-real-infra
+on:
+  workflow_dispatch:
+    inputs:
+      include_ae79:
+        description: "Also run the optional AE-79 audit kit (never part of NS-86)"
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package integrity
+        working-directory: FDDP_Task20_Real_Infra_Run_Package
+        run: sha256sum -c SHA256SUMS.txt
+      - name: Preflight
+        working-directory: FDDP_Task20_Real_Infra_Run_Package
+        run: bash run-task20-verification.sh preflight
+      - name: Build, Run A, Run B
+        working-directory: FDDP_Task20_Real_Infra_Run_Package
+        env:
+          YES: "1"
+          INCLUDE_AE79: ${{ inputs.include_ae79 && '1' || '0' }}
+        run: bash run-task20-verification.sh all
+      - name: Cleanup (always)
+        if: always()
+        working-directory: FDDP_Task20_Real_Infra_Run_Package
+        env:
+          YES: "1"
+        run: bash run-task20-verification.sh down
+      - name: Upload sanitized results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fddp-task20-real-infra-results
+          path: FDDP_Task20_Real_Infra_Run_Package/results/runs/
+          retention-days: 30

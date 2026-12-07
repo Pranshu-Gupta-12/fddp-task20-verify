@@ -1,0 +1,260 @@
+============================================================================
+KIT SELF-TEST ONLY — NOT EVIDENCE
+============================================================================
+FDDP_Task20_Real_Infra_Run_Package — self-tests run while the package was
+implemented and re-run after the audit corrections (2026-10-21; §9). NONE of this is evidence for NS-81..NS-86, AE-55
+or AE-79 (approved scope §15). Every one of those remains NOT RUN until the
+package runs on a disposable Docker host with real apache/kafka:3.7.0,
+postgres:16-alpine, timescale/timescaledb:2.15.2-pg16 and
+axllent/mailpit:v1.31.3.
+
+Environment limitation: this build environment has a Docker CLI and the
+Compose plugin but NO Docker daemon, and Docker Hub / ghcr are unreachable.
+So the runner image was not built, no container ran, the Mailpit image
+digest could not be resolved, and the launchers could not be run end to end.
+GitHub release downloads and the Go/npm/PyPI mirrors were reachable.
+
+Substitutes used (all on this sandbox, never shared infrastructure):
+  - Kafka:      kfake (in-memory, nskit kfake) on 127.0.0.1:9092; the
+                "broker outage" = SIGSTOP/SIGCONT of the kfake process
+  - PostgreSQL: throwaway local PostgreSQL 16 clusters created for each run
+                (nsk1 on 127.0.0.1:5432; for Run A nsk2 on 127.0.0.2:5432 with
+                TimescaleDB 2.15.2), dropped afterwards; the sandbox's own
+                cluster was stopped during the runs and restarted
+  - SMTP sink:  the Mailpit v1.31.3 RELEASE BINARY (not the container) with
+                the kit CA certificate and MP_SMTP_REQUIRE_STARTTLS=true
+  - Names:      postgres / kafka / mailpit / timescaledb mapped to loopback
+                in /etc/hosts for the duration of each run (restored after)
+  - Launcher role (service-control requests) played by the test harness
+The PACKAGE'S OWN runner-entrypoint.sh, kit, nskit, sanitize.py and
+summarize.py ran unmodified (paths only via NS20_HOME/NS20_OUT/...); the
+stack identity check correctly reported "UNVERIFIED STACK (NOT EVIDENCE)",
+so summarize.py turned every kit result into NOT RUN (exit code 2).
+
+----------------------------------------------------------------------------
+1. Static checks
+----------------------------------------------------------------------------
+  (Re-run after the audit corrections, §9; all results below are current.)
+  bash -n + shellcheck 0.11.0 (-S warning): 0 findings in run-task20-verification.sh,
+      runner/runner-entrypoint.sh, runner/warm-build.sh, runner/service-control.sh,
+      kit/.../verify-notification-real-infra.sh
+  PowerShell 7.4.6 parser: run-task20-verification.ps1 0 parse errors;
+      PSScriptAnalyzer 1.23.0: 0 errors (style-only warnings: Write-Host, ShouldProcess, plural nouns, empty catch)
+  Python: summarize.py and sanitize.py parse; ruff (E,F,W): all checks passed
+  Go: nskit 'go build -mod=readonly' and 'go vet' against the extracted checkpoint (GOPROXY=off): OK; gofmt clean
+  YAML: both compose overrides and ci/github-actions-example.yml parse
+  docker compose v5.5.1 'config' (no daemon needed) on base + override:
+      fddp-ae20 and fddp-ns20: 0 published ports, default network internal: true
+      negative control: the base file alone publishes 6 ports
+  markdownlint-cli2 0.13.0 with the repository's config (MD013 off): 0 errors in 5 files
+  No CRLF in any script; service-control.sh / sanitize.py byte-identical to the Task 19 package
+
+----------------------------------------------------------------------------
+2. Mailpit v1.31.3 release binary (owner condition 3) — capability probe
+----------------------------------------------------------------------------
+  tarball mailpit-linux-amd64.tar.gz SHA-256 e98b9a8d9622417a6988b736f7d3246e94bad4fed48ad3c604e60d72569f8cc7
+  binary  mailpit                   SHA-256 7e901e56db7008598963ac590b2f7c9f2b35ae4f36e1fba0285003964ebae21d  ("v1.31.3")
+  --smtp-require-starttls without a certificate -> refuses to start ("STARTTLS cannot be required without an SMTP TLS certificate and key")
+  with cert + MP_SMTP_REQUIRE_STARTTLS=true:
+    EHLO -> 250, STARTTLS advertised: True
+    MAIL FROM before STARTTLS -> 530 5.7.0 Must issue a STARTTLS command first
+    STARTTLS (kit CA verified) + send -> accepted
+    GET /api/v1/messages -> total 1; GET /api/v1/message/{ID}/raw -> contains the Message-ID;
+    GET /api/v1/message/{ID}/headers -> OK; GET /api/v1/search -> 1; DELETE /api/v1/messages -> 200, total 0
+  (The container image itself could not be pulled or run here; see PACKAGE_MANIFEST.md §5.)
+
+----------------------------------------------------------------------------
+3. Launcher preflight logic with a stand-in docker CLI (compose config real)
+----------------------------------------------------------------------------
+  bash  clean: exit=0 -> [OK]    preflight passed
+  bash  existing-container: exit=3 -> [STOP]  a container named fddp-kafka already exists (compose project 'fddp-local-dev'). This package never touches it: remove it yourself, or run 'down' if it is from fddp-ae20/fddp-ns20, or use another machine.
+  bash  leftover-volume: exit=3 -> [STOP]  volumes of fddp-ae20 already exist: run 'down' first (the runs need FRESH stacks)
+  bash  old-compose: exit=3 -> [STOP]  Docker Compose 2.20.0 is too old (need >= 2.24.4 for !reset)
+  bash  old-engine: exit=3 -> [STOP]  Docker Engine 20.10.3 is older than 24
+  bash  remote-docker-host: exit=3 -> [STOP]  DOCKER_HOST points to a non-local engine; this package runs only against a local engine
+  bash  tampered-file: exit=3 -> [STOP]  the package does not match SHA256SUMS.txt (re-extract the original ZIP; do not edit or convert line endings)
+  bash  network-not-internal: exit=3 -> [STOP]  the merged configuration of fddp-ns20 does not make the network internal
+  bash  published-port: exit=3 -> [STOP]  the merged configuration of fddp-ns20 would publish a host port
+  pwsh  clean: exit=0 -> [OK]    preflight passed
+  pwsh  existing-container: exit=3 -> [STOP]  a container named fddp-kafka already exists (compose project 'fddp-local-dev'). It is NOT touched by this package: remove it yourself, or run -Step Down if it is from fddp-ae20/fddp-ns20.
+  pwsh  leftover-volume: exit=3 -> [STOP]  volumes of fddp-ae20 already exist: run -Step Down first (the runs need FRESH stacks)
+  pwsh  old-compose: exit=3 -> [STOP]  Docker Compose 2.20.0 is too old (need 2.24.4 or later for !reset).
+  pwsh  old-engine: exit=3 -> [STOP]  Docker Engine 20.10.3 is older than 24
+  pwsh  remote-docker-host: exit=3 -> [STOP]  DOCKER_HOST points to a remote engine. This package only runs against the local Docker Desktop engine.
+  pwsh  tampered-file: exit=3 -> [STOP]  The package does not match SHA256SUMS.txt. Re-extract the original ZIP (do not edit or convert line endings).
+  pwsh  network-not-internal: exit=3 -> [STOP]  the merged configuration of fddp-ns20 does not make the network internal
+  pwsh  published-port: exit=3 -> [STOP]  the merged configuration of fddp-ns20 would publish ports for: postgres
+
+----------------------------------------------------------------------------
+4. summarize.py gate logic (fixtures built from the self-test outputs)
+----------------------------------------------------------------------------
+  PASS  run-a: all AE PASS in REAL mode -> AE-55 PASS (exit 0)
+  PASS  run-a: UNVERIFIED mode -> AE-55 NOT RUN (exit 2)
+  PASS  run-a: a mode line saying NOT EVIDENCE -> AE-55 NOT RUN (exit 2)
+  PASS  run-a: topic creation not exercised -> AE-55 NOT RUN (exit 2)
+  PASS  run-a: AE-67 FAIL -> AE-55 FAIL (exit 1)
+  PASS  run-a: checkpoint tree changed -> AE-55 NOT RUN (exit 2)
+  PASS  run-b: NS-81..85 PASS + Run A AE-55 PASS -> NS-86 PASS (exit 0)
+  PASS  run-b: NS-84 FAIL -> NS-86 FAIL (exit 1)
+  PASS  run-b: UNVERIFIED mode -> NS-86 NOT RUN (exit 2)
+  PASS  run-b: no Run A evidence -> NS-86 NOT RUN (exit 2)
+  PASS  run-b: Run A not REAL -> NS-86 NOT RUN (exit 2)
+  PASS  run-b: Run A AE-55 FAIL -> NS-86 FAIL (exit 1)
+  PASS  run-b: Run B checkpoint tree changed -> NS-86 NOT RUN (exit 2)
+  PASS  run-b: kit says NS-84 PASS but sub-check 84.3 is missing -> NS-86 NOT RUN (exit 2)
+  PASS  run-b: kit says NS-84 PASS but 84.3 FAIL -> NS-86 FAIL (exit 1)
+  PASS  run-b: 83.2 NOT RUN (outage not confirmed) -> NS-86 NOT RUN (exit 2)
+  PASS  run-b: sanitization not OK -> NS-86 NOT RUN (exit 2)
+  PASS  run-b: earlier Task 19 package run with AE-55 PASS -> NS-86 PASS (exit 0)
+  PASS  run-b: earlier run without verified input hashes -> NS-86 NOT RUN (exit 2)
+  PASS  run-a: AE-79 FAIL leaves AE-55 and the exit code unchanged (exit 0)
+  PASS  run-a: AE-79 FAIL reported separately; AE-55 still PASS
+  => 21 PASS, 0 FAIL
+
+----------------------------------------------------------------------------
+5. Run A self-test (runner-entrypoint.sh run-a; UNCHANGED Task 19 kit on the
+   Task 20 checkpoint; kfake + local PostgreSQL + local TimescaleDB)
+----------------------------------------------------------------------------
+  step  0-secrets	OK	7 password variables present (values not shown)
+  step  1-inputs	OK	archives match expected SHA-256; extracted checkpoint matches its tree manifest (415 files)
+  step  2-services	OK	postgres=127.0.0.1 timescaledb=127.0.0.2 kafka=127.0.0.1; fresh stack
+  step  3-prep-oltp	OK	20 migrations applied to ae20_prep (disposable); roles: fddp_alert_relay fddp_app fddp_audit_relay fddp_audit_writer fddp_dev fddp_notification_relay
+  step  4-prep-tsdb	OK	Timeseries migrations complete: 3 applied, 0 already up to date.; timescaledb 2.15.2
+  step  5a-identity	UNVERIFIED	postgres NOT confirmed as fddp-postgres (postgres:16-alpine) kafka NOT confirmed as fddp-kafka (apache/kafka:3.7.0) timescaledb NOT confirmed as fddp-timescaledb (timesc
+  step  5-ae-kit	exit=0	results: alert-engine-kit/results.txt (the kit's log says 0001-0019; on this tree migrate.sh also applies 0020 to its scratch database)
+  step  6-audit-kit	SKIPPED	AE-79 not requested (optional; never part of NS-86)
+  step  7-tree	OK	checkpoint tree byte-identical after the run (415 files)
+  step  8-sanitize	OK	redacted 0 password occurrence(s) in 0 file(s); 0 binary file(s) deleted; 0 file(s) flagged for review
+  step  9-summary	DONE	exit code 2
+  kit   Mode: UNVERIFIED STACK: services not confirmed as the fddp-ae20 containers (NOT EVIDENCE)
+  kit   AE-65 PASS — advertised listeners reachable; published measurements equal the 8 stored rows; topic created: exists=true partitions=3 rf=1
+  kit   AE-66 PASS — offsets committed after shutdown (lag=0); one alert, 4 breaches, 1 outbox row, 1 audit record
+  kit   AE-67 PASS — 6 rules × 10 windows: exactly one alert, 10 breaches, 1 outbox row, 1 audit record each; engineA evaluated 30; engineB evaluated 15; engineB2 evaluated 15
+  kit   AE-68 PASS — 7 pre-outage rows published; all 5 outage rows published after recovery; transient publish failures logged
+  summary  AE-55: NOT RUN
+  summary  AE-65: NOT RUN
+  summary  AE-66: NOT RUN
+  summary  AE-67: NOT RUN
+  summary  AE-68: NOT RUN
+  summary  AE-79: NOT RUN
+  sanitize: redacted 0 password occurrence(s) in 0 file(s); 0 binary file(s) deleted; 0 file(s) flagged for review
+  AE-79: not self-tested (no MinIO substitute here); NOT RUN.
+
+----------------------------------------------------------------------------
+6. Run B self-test (runner-entrypoint.sh run-b with the CORRECTED kit and
+   summarize.py; kfake + local PostgreSQL 16 + Mailpit release binary; real
+   binaries from the checkpoint; the Run A output of §5 supplied for NS-86)
+----------------------------------------------------------------------------
+  step  0-secrets	OK	4 password variables present (values not shown)
+  step  1-inputs	OK	archives match expected SHA-256; extracted checkpoint matches its tree manifest (415 files)
+  step  2-services	OK	postgres=127.0.0.1 kafka=127.0.0.1 mailpit=127.0.0.1; fresh stack
+  step  3-prep-oltp	OK	20 migrations applied to ns20_prep (disposable); roles: fddp_alert_relay fddp_app fddp_audit_relay fddp_audit_writer fddp_dev fddp_notification_relay
+  step  4-prep-tsdb	SKIPPED	Run B uses no TimescaleDB
+  step  5a-identity	UNVERIFIED	postgres NOT confirmed as fddp-postgres (postgres:16-alpine) kafka NOT confirmed as fddp-kafka (apache/kafka:3.7.0) mailpit NOT confirmed as fddp-mailpit (axllent/mailpi
+  step  5-ns-kit	exit=0	results: notification-kit/results.txt
+  step  6-audit-kit	SKIPPED	Run B has no audit-kit step (AE-79 is optional in Run A)
+  step  7-tree	OK	checkpoint tree byte-identical after the run (415 files)
+  step  8-sanitize	OK	redacted 0 password occurrence(s) in 0 file(s); 0 binary file(s) deleted; 0 file(s) flagged for review
+  step  9-summary	DONE	exit code 2
+  kit   Mode: UNVERIFIED STACK: services not confirmed as the fddp-ns20 containers (NOT EVIDENCE)
+  kit   Database: nt_realinfra_1792602119 (disposable, on postgres)   Broker: kafka:9092   SMTP sink: mailpit:1025   Receiver: 127.0.0.1:18444
+  kit   NS-84 PASS — all of 84.1 84.2 84.3 84.4 PASS
+  kit     84.1 PASS — 201; signing_secret format whsec_<43> (value not shown); Cache-Control: no-store; config keys = {url_host}
+  kit     84.2 PASS — 200 verified:true; receiver logged exactly one POST; tls=TLS1.3; X-FDDP-Notification-Id and X-FDDP-Event-Id present; all 16 §5.4 keys; User-Agent FDDP-Notifications/1; attempt 1; signature verifies over the raw body
+  kit     84.3 PASS — 3 webhook dispatches: exactly one POST each; X-FDDP-Notification-Id = dispatch id; X-FDDP-Event-Id = alert event id; attempt 1; signature verifies over the raw body; body test:false with matching notification_id and 
+  kit     84.4 PASS — API and worker start with a clean environment (env -i) whose only trust settings are SSL_CERT_FILE and SSL_CERT_DIR = the kit CA alone; S-2 PASS
+  kit   NS-85 PASS — all of 85.1 85.2 85.3 85.4 PASS
+  kit     85.1 PASS — Mailpit advertises STARTTLS; MAIL before STARTTLS refused 530; certificate verifies against the kit CA (SAN mailpit); shipped client with RequireSTARTTLS refuses a server without STARTTLS (no MAIL sent); API runs wit
+  kit     85.2 PASS — channel created (201); 202 {status:code_sent}; exactly one new message; exactly one verification message to that recipient; single recipient; body contains an 8-character base32 code (value not shown)
+  kit     85.3 PASS — 200 verified:true; code fields cleared in the database; verified_at set; the code appears in no captured service log
+  kit     85.4 PASS — 3 email dispatches: exactly one message each; one To; From = SMTP_FROM; Subject [FDDP] <Severity> drift alert <alert_id>; Message-ID <notification_id@notify.kit.test>; text/plain; charset=utf-8; Auto-Submitted: auto-
+  kit   NS-81 PASS — all of 81.1 81.2 81.3 81.4 81.5 81.6 81.7 PASS
+  kit     81.1 PASS — advertised listener reachable from the runner: advertised broker 0: 127.0.0.1:9092 reachable
+  kit     81.2 PASS — notifications.dispatch absent before the relay starts (exists=false)
+  kit     81.3 PASS — after relay start: exists=true partitions=4 rf=1; topic_created logged
+  kit     81.4 PASS — 3 rules breached on drift.metrics.computed; the real evaluator created 3 alerts; the real Task 19 relay published 3 events to alerts.triggered (published_at set; read back, keys OK)
+  kit     81.5 PASS — per published event: exactly 2 dispatches (webhook + email, tenant A's two channels) and one attempt-1 outbox row each; notification-router lag=0
+  kit     81.6 PASS — every outbox row has published_at; each record on notifications.dispatch: key = hex SHA-256(lower(tenant):lower(channel)), event id = UUIDv5(notification id, attempt), payload ids only (6 records)
+  kit     81.7 PASS — 0 notification_quarantine rows; 0 quarantined_at; 0 alert_engine_quarantine rows; no ERROR-level service log
+  kit   NS-82 PASS — all of 82.1 82.2 82.3 82.4 PASS
+  kit     82.1 PASS — worker exit 0 on SIGTERM; notification-dispatch lag=0
+  kit     82.2 PASS — 4 alerts (4 new rules) x 2 channels: 8 events on notifications.dispatch while the worker is down; notification-dispatch lag=8
+  kit     82.3 PASS — all 8 delivered after restart; notification-dispatch lag=0; exactly one delivery per notification id (webhook by X-FDDP-Notification-Id, email by Message-ID)
+  kit     82.4 PASS — in flight at SIGKILL: 1 of 4; after the claim TTL and the rebalance every dispatch delivered; lag=0; extra deliveries 1, only for in-flight ids, at most one each, same notification id / Message-ID (and same X-FDDP-Ev
+  kit   NS-83 PASS — all of 83.1 83.2 83.3 83.4 PASS
+  kit     83.1 PASS — relay stopped (exit 0); 4 alerts routed: 8 unpublished outbox rows
+  kit     83.2 PASS — broker confirmed unreachable after the stop; attempts >= 1 on pending rows; relay transient_failure stage:publish logged; worker fetch transient_failure logged; no row published while the broker was down (observed fo
+  kit     83.3 PASS — within 180 s of the restart: every outbox row published; every dispatch delivered; notification-dispatch lag=0; notification-router lag=0
+  kit     83.4 PASS — 0 notification_quarantine rows; 0 quarantined_at; 0 failed_permanent / dead_lettered; exactly one delivery per notification id for the 8 outage dispatches
+  kit   # Supplementary checks (reported only; never part of any PASS):
+  kit   S-1 PASS — tenant B's verified webhook channel received none of tenant A's 13 alerts (0 dispatches, 0 requests); tenant A verifying tenant B's channel -> 404
+  kit   S-2 PASS — receiver with a certificate from an unknown CA: verify -> 422 unreachable_or_blocked; no request logged by that receiver
+  kit   S-3 PASS — API without the egress override (no FDDP_ENVIRONMENT=test): https://localhost:<port>/ verify -> 422 unreachable_or_blocked; no request reached the receiver
+  kit   S-4 PASS — attempt 1 -> 503: pending, attempts 1, next_attempt_at set, attempt-2 outbox row; attempt 2 -> 200: delivered (real-broker retry path)
+  kit   S-5 PASS — audit_outbox: exactly one notification_channel.created per channel (5) and one .verified per verified channel (3); no URL, host, recipient, secret or code in any row (delivery to MinIO not checked: AE-79 domain)
+  kit   S-6 PASS — 39 patterns (per-run secrets, tokens, keyring key, code, ciphertexts, recipients full and masked, webhook URLs/hosts, the receiver's response body, credential markers) found in none of 10 service logs
+  kit   Finished: 2026-10-21T17:04:45Z
+  outage proof: stop exit 0; broker reachable after the stop: no; confirmed 16s after the stop began
+  summary  NS-86: NOT RUN
+  summary  NS-81: NOT RUN
+  summary  NS-82: NOT RUN
+  summary  NS-83: NOT RUN
+  summary  NS-84: NOT RUN
+  summary  NS-85: NOT RUN
+  summary  AE-55: NOT RUN
+  summary  AE-79: NOT RUN
+  summary  S-1: NOT RUN
+  summary  S-2: NOT RUN
+  summary  S-3: NOT RUN
+  summary  S-4: NOT RUN
+  summary  S-5: NOT RUN
+  summary  S-6: NOT RUN
+  sanitize: redacted 0 password occurrence(s) in 0 file(s); 0 binary file(s) deleted; 0 file(s) flagged for review
+  independent scan of the §5/§6/§7 output folders for whsec_<43>, the synthetic recipient, PEM headers, bearer tokens, password=, keyring ids: no hits
+
+----------------------------------------------------------------------------
+7. Negative controls (Run B self-test, corrected kit, deliberate faults)
+----------------------------------------------------------------------------
+  Faults: Mailpit started WITHOUT MP_SMTP_REQUIRE_STARTTLS; the "broker stop"
+  request acknowledged but not performed (no outage).
+  kit   NS-85 FAIL — 85.1 FAIL
+  kit     85.1 FAIL — Mailpit advertises STARTTLS; plaintext MAIL not refused; certificate verifies against the kit CA (SAN mailpit); shipped client with RequireSTARTTLS refuses a server without STARTTLS (no MAIL sent); API runs with SMTP_REQUIRE_STARTTLS=tr
+  kit   NS-83 NOT RUN — 83.2 NOT RUN; 83.3 NOT RUN
+  kit     83.2 NOT RUN — the broker was still reachable after the stop request (stop exit 0): the outage did not happen, so it is not reported as one
+  kit     83.3 NOT RUN — no confirmed outage to recover from (within 180 s of the restart: every outbox row published; every dispatch delivered; notification-dispatch lag=0; notification-router lag=0)
+  outage proof: stop exit 0; broker reachable after the stop: YES; confirmed 1s after the stop began
+  => 85.1 FAIL (STARTTLS not enforced by the sink). The faked outage is
+     reported as NOT RUN for 83.2 and 83.3 (never PASS). Other criteria
+     were unaffected.
+
+----------------------------------------------------------------------------
+8. Still NOT RUN (needs a disposable Docker host with registry access)
+----------------------------------------------------------------------------
+  NS-81, NS-82, NS-83, NS-84, NS-85, NS-86
+  AE-65, AE-66, AE-67, AE-68 -> AE-55 (on the Task 20 checkpoint)
+  AE-79 (optional; never part of NS-86)
+  S-1 .. S-6 on real infrastructure
+  Runner image build; Mailpit image digest; launchers up/run/signals/down
+  against a real Docker engine
+
+----------------------------------------------------------------------------
+9. Audit corrections re-validation (2026-10-21; see PACKAGE_MANIFEST.md §8)
+----------------------------------------------------------------------------
+  F1 kit NS-83 deterministic release + outage confirmation:
+     positive run §6: 83.2 PASS with "broker confirmed unreachable";
+     faked outage §7: 83.2 and 83.3 NOT RUN.
+  F2 summarize.py sub-check recomputation: §4 cases "sub-check 84.3 missing
+     -> NOT RUN", "84.3 FAIL -> FAIL", "83.2 NOT RUN -> NS-86 NOT RUN",
+     "sanitization not OK -> NOT RUN" (all as expected); earlier cases
+     unchanged.
+  F3 bash launcher cleanup (stand-in docker CLI): run-a and run-b with an
+     unhealthy stack -> [STOP], then "removing the runner and fddp-ae20 /
+     fddp-ns20 (down -v)"; docker compose down was issued ONLY for the
+     active project (fddp-ae20 resp. fddp-ns20); exit code 3.
+  F4 PowerShell launcher: after a stopped preflight with package volumes
+     present, it lists "fddp-ae20, fddp-ns20" and the -Step Down command.
+  Static checks (§1) and the 9 + 9 preflight cases (§3) were re-run on the
+  corrected files with the same results; Run A (§5) is unaffected by the
+  corrections (entrypoint, Task 19 kit and summarize.py run-a path unchanged).
+
+Task 20 status: implemented; pending external verification.

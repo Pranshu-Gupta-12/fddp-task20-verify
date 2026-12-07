@@ -1,0 +1,68 @@
+# compose/ns20-isolated.override.yml — Run B isolation (Task 20 run package)
+#
+# Applied on top of the checkpoint's UNCHANGED tools/local-dev-stack/
+# docker-compose.yml (SHA-256 3e34131f..., extracted from the pinned
+# checkpoint ZIP by the launcher) as compose project "fddp-ns20":
+#
+#   docker compose -p fddp-ns20 -f work/compose-base/docker-compose.yml \
+#     -f compose/ns20-isolated.override.yml up -d --wait postgres kafka
+#   docker compose ... up -d mailpit        (it waits for its certificate)
+#
+# Run B needs only postgres, kafka and mailpit (no TimescaleDB, Redis or
+# MinIO; see PACKAGE_MANIFEST.md, "Run B dependencies").
+#
+# * INTERNAL network and NO host ports, exactly as for Run A.
+# * mailpit: the real SMTP sink for NS-85 (Q6). Pinned to the release
+#   axllent/mailpit:v1.31.3 (source tag v1.31.3, commit ae3d9e20...). Its
+#   registry digest could not be resolved where this package was built: the
+#   launcher records the pulled image's RepoDigests in versions.txt and, when
+#   FDDP_NS20_MAILPIT_DIGEST=sha256:<...> is set, refuses any other digest.
+#   STARTTLS is REQUIRED (MP_SMTP_REQUIRE_STARTTLS=true): a client that does
+#   not upgrade gets "530 5.7.0 Must issue a STARTTLS command first".
+#   The certificate (SAN "mailpit", issued by the run's ephemeral kit CA) is
+#   generated in the runner's tmpfs and written by the runner into the
+#   "mailpit-tls" volume; the CA private key never leaves the runner. The
+#   wrapper below hands the empty volume to the runner's uid (10001), waits
+#   (at most 30 min) for the runner's "ready" marker, then starts Mailpit.
+#   The volume is removed with "down -v".
+
+networks:
+  default:
+    internal: true
+
+services:
+  postgres:
+    ports: !reset []
+  timescaledb:
+    ports: !reset []
+  kafka:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  minio:
+    ports: !reset []
+  mailpit:
+    image: axllent/mailpit:v1.31.3
+    container_name: fddp-mailpit
+    restart: "no"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        chown 10001:10001 /tls && chmod 0755 /tls;
+        i=0; while [ ! -s /tls/ready ]; do i=$$((i+1)); if [ $$i -gt 1800 ]; then echo "no certificate from the runner" >&2; exit 70; fi; sleep 1; done;
+        exec /mailpit
+    environment:
+      MP_SMTP_BIND_ADDR: "0.0.0.0:1025"
+      MP_UI_BIND_ADDR: "0.0.0.0:8025"
+      MP_SMTP_TLS_CERT: /tls/mailpit.crt
+      MP_SMTP_TLS_KEY: /tls/mailpit.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_MAX_MESSAGES: "5000"
+    ports: !reset []
+    volumes:
+      - mailpit-tls:/tls
+
+volumes:
+  mailpit-tls:
