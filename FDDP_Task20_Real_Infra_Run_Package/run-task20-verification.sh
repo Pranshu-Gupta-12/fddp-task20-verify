@@ -44,20 +44,22 @@ PROJ_B=fddp-ns20
 MIN_COMPOSE=2.24.4
 CHECKPOINT=inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip
 COMPOSE_ENTRY=feature-drift-platform/tools/local-dev-stack/docker-compose.yml
-COMPOSE_SHA=3e34131fef2bb0a725994b4a9b1b2d3ab7797ede321b7ec4ee777261e1c2b47b
+COMPOSE_SHA=522dd01f71caef4aead8f6006a96e879df6b75661ead2152650ddfd66b5c1a19
+MINIO_DF_ENTRY=feature-drift-platform/tools/local-dev-stack/minio/Dockerfile
+MINIO_DF_SHA=1a809b6ecaf84a1bd1d35632935fc9e28f97651e10e632466b8f8b9ab217b033
 WORK="$ROOT/work"
 BASE="$WORK/compose-base/docker-compose.yml"
 RUNS="$ROOT/results/runs"
 MAILPIT_IMAGE=axllent/mailpit:v1.31.3
 declare -A EXPECTED=(
-  [inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip]=4c6eb724ed9054d655b4cdb87c7ba9ba763c9d58189ce4fc951d5fc9fa63eef1
+  [inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip]=e5acee57a3eb811830dec3455f80c46248771567abf276d10ca069534b4cbd5a
   [inputs/alert-engine-real-infra-verification-kit.zip]=5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d
   [inputs/audit-real-infra-verification-kit.zip]=ab4ccd296824839c2a7633989130bc28849d246035f8de2b02af7c412447abcc
 )
 # compose service -> container, image (the base file fixes the container names)
 declare -A CNAME=([postgres]=fddp-postgres [timescaledb]=fddp-timescaledb [kafka]=fddp-kafka [redis]=fddp-redis [minio]=fddp-minio [mailpit]=fddp-mailpit)
 declare -A CIMAGE=([postgres]=postgres:16-alpine [timescaledb]=timescale/timescaledb:2.15.2-pg16 [kafka]=apache/kafka:3.7.0
-  [redis]=redis:7-alpine [minio]=minio/minio:RELEASE.2024-07-16T23-46-41Z [mailpit]=$MAILPIT_IMAGE)
+  [redis]=redis:7-alpine [minio]=fddp-local/minio:RELEASE.2024-07-16T23-46-41Z [mailpit]=$MAILPIT_IMAGE)
 SECRETS_A=(FDDP_NS20_PG_ADMIN_PASSWORD FDDP_NS20_TS_ADMIN_PASSWORD FDDP_NS20_APP_PASSWORD FDDP_NS20_METRICS_APP_PASSWORD
   FDDP_NS20_ALERT_RELAY_PASSWORD FDDP_NS20_AUDIT_RELAY_PASSWORD FDDP_NS20_AUDIT_WRITER_PASSWORD FDDP_NS20_MINIO_ROOT_PASSWORD)
 SECRETS_B=(FDDP_NS20_PG_ADMIN_PASSWORD FDDP_NS20_APP_PASSWORD FDDP_NS20_ALERT_RELAY_PASSWORD FDDP_NS20_NOTIFICATION_RELAY_PASSWORD)
@@ -101,12 +103,15 @@ integrity() {
   ok "package intact: $n files match SHA256SUMS.txt; the three input archives have their pinned SHA-256"
 }
 
-extract_compose() {
-  if [ -f "$BASE" ] && [ "$(sha "$BASE")" = "$COMPOSE_SHA" ]; then return; fi
-  mkdir -p "$(dirname "$BASE")"
+extract_compose() { # the compose file and (r5) the MinIO build context next to it, both pinned
+  local df; df="$(dirname "$BASE")/minio/Dockerfile"
+  if [ -f "$BASE" ] && [ "$(sha "$BASE")" = "$COMPOSE_SHA" ] && [ -f "$df" ] && [ "$(sha "$df")" = "$MINIO_DF_SHA" ]; then return; fi
+  mkdir -p "$(dirname "$df")"
   command -v unzip >/dev/null 2>&1 || stop "unzip is required on the host (to read the compose file from the checkpoint ZIP)"
   unzip -p "$ROOT/$CHECKPOINT" "$COMPOSE_ENTRY" > "$BASE"
   [ "$(sha "$BASE")" = "$COMPOSE_SHA" ] || stop "the compose file extracted from the checkpoint does not have the pinned SHA-256"
+  unzip -p "$ROOT/$CHECKPOINT" "$MINIO_DF_ENTRY" > "$df"
+  [ "$(sha "$df")" = "$MINIO_DF_SHA" ] || stop "the MinIO Dockerfile extracted from the checkpoint does not have the pinned SHA-256"
 }
 
 rnd() { LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 28 || true; }
@@ -183,12 +188,16 @@ build() {
   integrity
   confirm "docker build -f runner/Dockerfile -t $RUNNER_IMAGE --label $RUNNER_LABEL <package folder>" \
           "  (pulls golang:1.24.7-bookworm and python:3.12.11-slim-bookworm; Debian packages, numpy/scipy, Go modules)" \
-          "docker pull ${CIMAGE[postgres]} ${CIMAGE[timescaledb]} ${CIMAGE[kafka]} $MAILPIT_IMAGE$([ "$INCLUDE_AE79" = 1 ] && echo " ${CIMAGE[minio]}")"
+          "docker pull ${CIMAGE[postgres]} ${CIMAGE[timescaledb]} ${CIMAGE[kafka]} $MAILPIT_IMAGE" \
+          "$([ "$INCLUDE_AE79" = 1 ] && echo "docker build -t ${CIMAGE[minio]} work/compose-base/minio   (MinIO from its official source, pinned commit; a few minutes)")"
   mkdir -p "$WORK"
   d build -f "$ROOT/runner/Dockerfile" -t "$RUNNER_IMAGE" --label "$RUNNER_LABEL" "$ROOT" 2>&1 | tee "$WORK/build.log"
   [ "${PIPESTATUS[0]}" = 0 ] || stop "docker build failed (work/build.log)"
   local img; for img in "${CIMAGE[postgres]}" "${CIMAGE[timescaledb]}" "${CIMAGE[kafka]}" "$MAILPIT_IMAGE"; do d pull -q "$img" >/dev/null || stop "docker pull $img failed"; done
-  [ "$INCLUDE_AE79" = 1 ] && { d pull -q "${CIMAGE[minio]}" >/dev/null || stop "docker pull minio failed"; }
+  if [ "$INCLUDE_AE79" = 1 ]; then  # r5: minio/minio is no longer distributed; build the same release from source
+    extract_compose
+    d build -t "${CIMAGE[minio]}" "$(dirname "$BASE")/minio" > "$WORK/minio-build.log" 2>&1 || stop "building MinIO from source failed (work/minio-build.log)"
+  fi
   mailpit_digest_check
   ok "built $RUNNER_IMAGE; service images present"
 }

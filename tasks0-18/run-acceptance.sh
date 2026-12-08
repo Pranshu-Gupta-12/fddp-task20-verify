@@ -66,6 +66,13 @@ stack_up() {
   (cd "$R" && make dev-status)
 }
 step dev-stack-healthy stack_up
+# r5: MinIO is built from the pinned official source; the running server must report that release.
+minio_version() {
+  docker image inspect fddp-local/minio:RELEASE.2024-07-16T23-46-41Z --format 'image {{.Id}}' &&
+  docker exec fddp-minio minio --version | tee /dev/stderr | grep -q 'RELEASE.2024-07-16T23-46-41Z' &&
+  grep -q '3535197f993dea840dcb96302ba4d883dc619097' "$R/tools/local-dev-stack/minio/Dockerfile"
+}
+step dev-stack-minio-version minio_version
 # A host client must be able to use Kafka through the published port (README "Verifying the services").
 step dev-stack-kafka-from-host timeout 60 docker run --rm --network host apache/kafka:3.7.0 \
   /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list

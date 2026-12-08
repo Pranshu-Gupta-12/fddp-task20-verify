@@ -73,12 +73,14 @@ $MailpitImage = 'axllent/mailpit:v1.31.3'
 function Get-PackagePath([string]$Relative) { [string[]]$parts = @($Root) + ($Relative -split '[\\/]'); return [System.IO.Path]::Combine($parts) }
 $CheckpointZip = Get-PackagePath 'inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip'
 $ComposeEntry = 'feature-drift-platform/tools/local-dev-stack/docker-compose.yml'
-$ExpectedComposeHash = '3e34131fef2bb0a725994b4a9b1b2d3ab7797ede321b7ec4ee777261e1c2b47b'
+$ExpectedComposeHash = '522dd01f71caef4aead8f6006a96e879df6b75661ead2152650ddfd66b5c1a19'
+$MinioDockerfileEntry = 'feature-drift-platform/tools/local-dev-stack/minio/Dockerfile'
+$ExpectedMinioDockerfileHash = '1a809b6ecaf84a1bd1d35632935fc9e28f97651e10e632466b8f8b9ab217b033'
 $WorkDir = Get-PackagePath 'work'
 $BaseCompose = Get-PackagePath 'work/compose-base/docker-compose.yml'
 $RunsDir = Get-PackagePath 'results/runs'
 $ExpectedHashes = [ordered]@{
-  'inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip' = '4c6eb724ed9054d655b4cdb87c7ba9ba763c9d58189ce4fc951d5fc9fa63eef1'
+  'inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip' = 'e5acee57a3eb811830dec3455f80c46248771567abf276d10ca069534b4cbd5a'
   'inputs/alert-engine-real-infra-verification-kit.zip'                      = '5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d'
   'inputs/audit-real-infra-verification-kit.zip'                             = 'ab4ccd296824839c2a7633989130bc28849d246035f8de2b02af7c412447abcc'
 }
@@ -87,7 +89,7 @@ $Services = [ordered]@{
   timescaledb = @{ Container = 'fddp-timescaledb'; Image = 'timescale/timescaledb:2.15.2-pg16' }
   kafka       = @{ Container = 'fddp-kafka'; Image = 'apache/kafka:3.7.0' }
   redis       = @{ Container = 'fddp-redis'; Image = 'redis:7-alpine' }
-  minio       = @{ Container = 'fddp-minio'; Image = 'minio/minio:RELEASE.2024-07-16T23-46-41Z' }
+  minio       = @{ Container = 'fddp-minio'; Image = 'fddp-local/minio:RELEASE.2024-07-16T23-46-41Z' }
   mailpit     = @{ Container = 'fddp-mailpit'; Image = $MailpitImage }
 }
 $SecretsA = @('FDDP_NS20_PG_ADMIN_PASSWORD', 'FDDP_NS20_TS_ADMIN_PASSWORD', 'FDDP_NS20_APP_PASSWORD', 'FDDP_NS20_METRICS_APP_PASSWORD',
@@ -208,12 +210,13 @@ function Test-PackageIntegrity {
   Write-Ok "package intact: $count files match SHA256SUMS.txt; the three input archives have their pinned SHA-256"
 }
 
-function Expand-BaseCompose {
-  if (Test-Path -LiteralPath $BaseCompose) {
-    if ((Get-Sha256 $BaseCompose) -eq $ExpectedComposeHash) { return }
-    Remove-Item -LiteralPath $BaseCompose -Force
+function Expand-BaseCompose {  # the compose file and (r5) the MinIO build context next to it, both pinned
+  $minioDf = Join-Path (Join-Path (Split-Path $BaseCompose) 'minio') 'Dockerfile'
+  if ((Test-Path -LiteralPath $BaseCompose) -and (Test-Path -LiteralPath $minioDf)) {
+    if (((Get-Sha256 $BaseCompose) -eq $ExpectedComposeHash) -and ((Get-Sha256 $minioDf) -eq $ExpectedMinioDockerfileHash)) { return }
   }
-  New-Item -ItemType Directory -Force -Path (Split-Path $BaseCompose) | Out-Null
+  foreach ($f in @($BaseCompose, $minioDf)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+  New-Item -ItemType Directory -Force -Path (Split-Path $minioDf) | Out-Null
   Add-Type -AssemblyName System.IO.Compression
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $zip = [System.IO.Compression.ZipFile]::OpenRead($CheckpointZip)
@@ -221,8 +224,12 @@ function Expand-BaseCompose {
     $entry = $zip.Entries | Where-Object { $_.FullName -eq $ComposeEntry } | Select-Object -First 1
     if (-not $entry) { Stop-Launcher "the checkpoint ZIP has no $ComposeEntry" }
     [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $BaseCompose, $true)
+    $dfEntry = $zip.Entries | Where-Object { $_.FullName -eq $MinioDockerfileEntry } | Select-Object -First 1
+    if (-not $dfEntry) { Stop-Launcher "the checkpoint ZIP has no $MinioDockerfileEntry" }
+    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($dfEntry, $minioDf, $true)
   } finally { $zip.Dispose() }
   if ((Get-Sha256 $BaseCompose) -ne $ExpectedComposeHash) { Stop-Launcher 'the extracted compose file does not have the pinned SHA-256' }
+  if ((Get-Sha256 $minioDf) -ne $ExpectedMinioDockerfileHash) { Stop-Launcher 'the extracted MinIO Dockerfile does not have the pinned SHA-256' }
 }
 
 function Get-ContainerInfo([string]$Name, [string]$Network = '') {
@@ -336,18 +343,26 @@ function Invoke-Build {
   Write-Section "Build: runner image $RunnerImage and the service images"
   Test-PackageIntegrity
   $imgs = @($Services['postgres'].Image, $Services['timescaledb'].Image, $Services['kafka'].Image, $MailpitImage)
-  if ($IncludeAE79) { $imgs += $Services['minio'].Image }
-  Confirm-Plan @(
+  $plan = @(
     "docker build -f runner\Dockerfile -t $RunnerImage --label $RunnerLabel <package folder>",
     '  (pulls golang:1.24.7-bookworm and python:3.12.11-slim-bookworm; Debian packages, numpy/scipy, Go modules; verifies the inputs)',
     "docker pull $($imgs -join ' ')"
   )
+  if ($IncludeAE79) { $plan += "docker build -t $($Services['minio'].Image) work\compose-base\minio   (MinIO from its official source, pinned commit; a few minutes)" }
+  Confirm-Plan $plan
   New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
   $log = Join-Path $WorkDir 'build.log'
   Set-Content -LiteralPath $log -Value '' -Encoding UTF8
   $r = Invoke-Docker -Arguments @('build', '-f', (Get-PackagePath 'runner/Dockerfile'), '-t', $RunnerImage, '--label', $RunnerLabel, $Root) -Stream -LogFile $log
   if ($r.Code -ne 0) { Stop-Launcher "docker build failed (exit $($r.Code)); see work\build.log" }
   foreach ($i in $imgs) { $p = Invoke-Docker -Arguments @('pull', '-q', $i); if ($p.Code -ne 0) { Stop-Launcher "docker pull $i failed" } }
+  if ($IncludeAE79) {  # r5: minio/minio is no longer distributed; build the same release from source
+    Expand-BaseCompose
+    $mlog = Join-Path $WorkDir 'minio-build.log'
+    Set-Content -LiteralPath $mlog -Value '' -Encoding UTF8
+    $mb = Invoke-Docker -Arguments @('build', '-t', $Services['minio'].Image, (Join-Path (Split-Path $BaseCompose) 'minio')) -Stream -LogFile $mlog
+    if ($mb.Code -ne 0) { Stop-Launcher "building MinIO from source failed (exit $($mb.Code)); see work\minio-build.log" }
+  }
   Test-MailpitDigest
   Write-Ok "built $RunnerImage; service images present"
 }

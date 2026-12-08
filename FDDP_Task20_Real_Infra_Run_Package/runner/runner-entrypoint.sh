@@ -289,8 +289,8 @@ if [ "$RUN" = run-a ]; then
   # ---- 6 audit kit, UNCHANGED: AE-79 (optional; never part of NS-86) --------
   if [ "$INCLUDE_AE79" = 1 ]; then
     AU_MODE="UNVERIFIED BROKER OR OBJECT STORE (NOT EVIDENCE)"
-    if [ "$id_ok" = 1 ] && identity minio fddp-minio minio/minio:RELEASE.2024-07-16T23-46-41Z; then
-      AU_MODE="REAL INFRASTRUCTURE (Task 20 run package run-a: compose project fddp-ae20, apache/kafka:3.7.0 + minio/minio:RELEASE.2024-07-16T23-46-41Z)"
+    if [ "$id_ok" = 1 ] && identity minio fddp-minio fddp-local/minio:RELEASE.2024-07-16T23-46-41Z; then
+      AU_MODE="REAL INFRASTRUCTURE (Task 20 run package run-a: compose project fddp-ae20, apache/kafka:3.7.0 + fddp-local/minio:RELEASE.2024-07-16T23-46-41Z (MinIO built from official source))"
     fi
     mkdir -p "$OUT/audit-kit"
     log "running verify-audit-real-infra.sh (AE-79, optional) against kafka:9092 and minio:9000"

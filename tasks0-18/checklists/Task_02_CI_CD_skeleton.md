@@ -12,5 +12,5 @@ Rebuilt from `.github/workflows/*.yml` and `infra/ci-cd/README.md`. Owner decisi
 | T02-06 | The docs-lint workflow passes (NS-05 fix in r4) | `job:docs-lint` | — | docs-lint.yml |
 | T02-07 | The structure-verify workflow passes | `cmd:bash tools/verify-structure.sh` | — | structure-verify.yml |
 | T02-08 | The node-sdk workflow passes | `job:node-sdk` | — | node-sdk.yml |
-| T02-09 | `infra/ci-cd/README.md` describes what each workflow does today. **It may still say source checks "skip gracefully" because no code exists** | `review` | — | infra/ci-cd/README.md |
+| T02-09 | `infra/ci-cd/README.md` describes what each workflow does (the root README sends readers there). **It is still the empty scaffold: "Status: Empty scaffold — not yet implemented (Phase 0, Task 2)"**, so the workflows are undocumented | `review` | — | infra/ci-cd/README.md |
 | T02-10 | The Go workflow's path filters cover every Go module. **Known gap: `packages/notification-delivery/**` is not listed** (Task 20 audit O-1) | `review` | — | go.yml |

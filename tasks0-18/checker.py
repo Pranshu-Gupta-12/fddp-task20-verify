@@ -48,7 +48,9 @@ if os.path.isfile(jf):
     for tc in ET.parse(jf).iter('testcase'):
         f = tc.get('classname', '').replace('.', '/') + '.py'
         st = 'fail' if tc.find('failure') is not None or tc.find('error') is not None else 'skip' if tc.find('skipped') is not None else 'pass'
-        py['packages/drift-engine'][f + '::' + tc.get('name', '')] = st
+        key = f + '::' + re.sub(r'\[.*\]$', '', tc.get('name', ''))  # parametrized cases fold into their test
+        prev = py['packages/drift-engine'].get(key)
+        py['packages/drift-engine'][key] = 'fail' if 'fail' in (st, prev) else 'skip' if 'skip' in (st, prev) else st
 
 ts = defaultdict(dict)  # project -> "file::title" -> status
 vf = os.path.join(out, 'ts', 'vitest.json')
@@ -66,6 +68,22 @@ if kit:
         m = re.match(r'^(PASS|FAIL|NOT COVERED|NOT RUN)\s+(S\d)\b', line)
         if m:
             kitres[m.group(2)].append(m.group(1))
+
+
+# CHECKER_REUSE_CMD=<earlier results.json>: re-evaluate without re-running `cmd:` checks.
+REUSED_CMD = {}
+if os.environ.get('CHECKER_REUSE_CMD'):
+    for r in json.load(open(os.environ['CHECKER_REUSE_CMD'], encoding='utf-8'))['rows']:
+        for c in r['checks']:
+            if c['check'].startswith('cmd:'):
+                REUSED_CMD[c['check']] = (c['status'], c['detail'] + ' (recorded by CI)')
+
+# Steps that can only be tested once the dev stack is up: if dev-stack-healthy failed,
+# their failure says nothing about their own requirement, so they are NOT RUN (blocked).
+NEEDS_STACK = {s: 'dev-stack-healthy' for s in (
+    'dev-stack-kafka-from-host', 'dev-stack-down-keeps-volumes', 'dev-stack-minio-version', 'harness-setup', 'harness-roles', 'ts-migrate',
+    'db-migrate-all', 'db-migrate-rerun', 'db-11-tables', 'db-tenant-id-columns', 'db-rls-enabled-11',
+    'db-app-role', 'db-rls-isolation', 'db-tenant-status', 'db-tenant-retention')}
 
 
 def pick(names, pattern):
@@ -112,8 +130,13 @@ def check(ref):
             return ('FAIL' if 'FAIL' in r else 'NOT RUN' if any(x != 'PASS' for x in r) else 'PASS'), f'{ref}: {r.count("PASS")}/{len(r)} PASS'
         if sid not in steps:
             return 'NOT RUN', f'{ref}: step did not run'
+        dep = NEEDS_STACK.get(sid)
+        if dep and steps.get(dep, 1) != 0:
+            return 'NOT RUN', f'{ref}: blocked ({dep} failed, so this step could not be tested)'
         return ('PASS' if steps[sid] == 0 else 'FAIL'), f'{ref}: exit {steps[sid]}'
     if kind == 'cmd':
+        if ref in REUSED_CMD:  # offline re-evaluation: keep the result CI recorded
+            return REUSED_CMD[ref]
         cmd = ref[4:].replace('\\|', '|')
         try:
             p = subprocess.run(['bash', '-c', cmd], cwd=repo, capture_output=True, text=True, timeout=900)

@@ -319,8 +319,9 @@ bb6b8717d8dcd05ca8260ad461092edb51ebbd2d77adb617ead996286f96736a  ./feature-drif
 fa09aea97185df2e6af75a0907bff4e898909fc7cec84a5941cc45612354eb38  ./feature-drift-platform/sdks/node-sdk/README.md
 e847404615957bd3a51943f1dcc11de517bd0664b1dd65191f8100a0f4f62fb9  ./feature-drift-platform/sdks/python-sdk/README.md
 10a6ff30ad071baec00d3ecba00e7c031f454c910ee92feab3f442a71d0b4903  ./feature-drift-platform/tools/local-dev-stack/.env.example
-4d364f2bd8fe70147d122457ccf4e1aebc8062a55e457e44e669c4247f9e25f6  ./feature-drift-platform/tools/local-dev-stack/README.md
-3e34131fef2bb0a725994b4a9b1b2d3ab7797ede321b7ec4ee777261e1c2b47b  ./feature-drift-platform/tools/local-dev-stack/docker-compose.yml
+c01efa8384b16977af4784c93d8910266be26f7dc1d794b980751e09b8595e2d  ./feature-drift-platform/tools/local-dev-stack/README.md
+522dd01f71caef4aead8f6006a96e879df6b75661ead2152650ddfd66b5c1a19  ./feature-drift-platform/tools/local-dev-stack/docker-compose.yml
+1a809b6ecaf84a1bd1d35632935fc9e28f97651e10e632466b8f8b9ab217b033  ./feature-drift-platform/tools/local-dev-stack/minio/Dockerfile
 52345abaa9df7fb811cf4e950d9540009fa6c27f739935e5eeceb1b3716efaf2  ./feature-drift-platform/tools/schema-codegen/README.md
 638fa537e7ad37dcf221783b502cc05f556b3cd1eb0e313e47beb834f927f9c6  ./feature-drift-platform/tools/verify-structure.sh
 2e2c7b8b219fd55b13690eb2b4ec08ddfd0e0caf6ed0b3ae37841e7ab8038e82  ./feature-drift-platform/workers/alert-engine/README.md
