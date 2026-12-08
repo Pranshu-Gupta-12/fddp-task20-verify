@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# run-acceptance.sh <repo-dir> <out-dir>
+# Runs every `job:` step the Tasks 0-18 checklists name, against the repo's own
+# dev stack (`make dev-up`), and records machine-readable results for checker.py:
+#   <out>/steps.tsv            step id <TAB> exit code
+#   <out>/logs/<step>.log      full output of each step
+#   <out>/go/<module>.json     `go test -json` per Go module
+#   <out>/py/junit.xml         pytest results (drift-engine)
+#   <out>/ts/vitest.json       Vitest results (web-dashboard)
+# Based on the Task 19 package's 06_regression scripts (the recipe behind the
+# 2026-11-04 run: 1,024 PASS / 0 FAIL / 0 SKIP), with the dev stack in place of
+# pg_createcluster. Go tests use franz-go's in-process kfake and an S3 fake by
+# design; real Kafka/MinIO are exercised only by the kits.
+# Every step runs even if an earlier one failed; the step's exit code is the record.
+set -uo pipefail
+H="$(cd "$(dirname "$0")" && pwd)"
+R="$(cd "${1:?usage: run-acceptance.sh <repo-dir> <out-dir>}" && pwd)"
+O="$(mkdir -p "${2:?out-dir}" && cd "$2" && pwd)"
+W="$O/work"; mkdir -p "$O/logs" "$O/go" "$O/py" "$O/ts" "$W"
+: > "$O/steps.tsv"
+export PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1 GOFLAGS=-mod=readonly GOTOOLCHAIN=local
+
+step() {  # step <id> <command...>
+  local id="$1"; shift
+  echo "::group::$id"
+  ( set -o pipefail; "$@" ) > "$O/logs/$id.log" 2>&1
+  local rc=$?
+  tail -n 20 "$O/logs/$id.log"; echo "== $id exit=$rc"; echo "::endgroup::"
+  printf '%s\t%s\n' "$id" "$rc" >> "$O/steps.tsv"
+}
+
+# ---- environment for the Go suites (06_regression/env.sh, dev-stack ports) ----
+export POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp POSTGRES_USER=fddp_app POSTGRES_PASSWORD=fddp_app_local_only
+export POSTGRES_ADMIN_USER=fddp_dev POSTGRES_ADMIN_PASSWORD=fddp_dev_local_only
+export TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_DB=fddp_metrics TIMESCALE_USER=fddp_metrics_app TIMESCALE_PASSWORD=fddp_metrics_app_local_only
+export TEST_REDIS_ADDR=localhost:6379 REDIS_ADDR=localhost:6379 REDIS_PASSWORD=fddp_dev_local_only
+export TEST_POSTGRES_OWNER_DSN="postgres://fddp_dev:fddp_dev_local_only@localhost:5432/fddp?sslmode=disable"
+export TEST_POSTGRES_APP_DSN="postgres://fddp_app:fddp_app_local_only@localhost:5432/fddp?sslmode=disable"
+export QUERY_TEST_TSDB_OWNER_USER=fddp_dev QUERY_TEST_TSDB_OWNER_PASSWORD=fddp_dev_local_only QUERY_TEST_METRICS_WRITER_PASSWORD=fddp_metrics_app_local_only
+PG() { PGPASSWORD=fddp_dev_local_only psql -X -q -v ON_ERROR_STOP=1 -h localhost -U fddp_dev "$@"; }
+go_modules() { (cd "$R" && find apps workers packages sdks -maxdepth 2 -name go.mod 2>/dev/null | xargs -n1 dirname | sort); }
+module_env() {  # per-module overrides, as in 06_regression
+  case "$1" in
+    packages/auth-middleware)
+      export TEST_REDIS_ADDR=localhost:6479 REDIS_ADDR=localhost:6479 REDIS_PASSWORD=
+      export TEST_POSTGRES_OWNER_DSN="postgres://fddp_dev:fddp_dev_local_only@localhost:5432/fddp_go_test?sslmode=disable"
+      export TEST_POSTGRES_APP_DSN="postgres://fddp_app:fddp_app_local_only@localhost:5432/fddp_go_test?sslmode=disable" ;;
+    apps/query-service) export TIMESCALE_USER=fddp_metrics_reader TIMESCALE_PASSWORD=fddp_metrics_reader_local_only ;;
+  esac
+}
+
+# ---- 1. dev stack (Task 3) ----
+stack_up() {
+  (cd "$R" && make dev-up) || return 1
+  local deadline=$((SECONDS + 300)) c s all
+  while :; do
+    all=1
+    for c in fddp-postgres fddp-timescaledb fddp-kafka fddp-redis fddp-minio; do
+      s=$(docker inspect -f '{{.State.Health.Status}}' "$c" 2>/dev/null || echo missing)
+      [ "$s" = healthy ] || all=0
+    done
+    [ $all = 1 ] && break
+    [ $SECONDS -ge $deadline ] && { docker ps -a; return 1; }
+    sleep 5
+  done
+  (cd "$R" && make dev-status)
+}
+step dev-stack-healthy stack_up
+# A host client must be able to use Kafka through the published port (README "Verifying the services").
+step dev-stack-kafka-from-host timeout 60 docker run --rm --network host apache/kafka:3.7.0 \
+  /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list
+
+# Test-harness settings, recorded as deviations (not part of the stack under test):
+# max_connections 300 as in 06_regression; a second, password-less Redis on 6479
+# for packages/auth-middleware; database fddp_go_test for auth-middleware.
+harness_setup() {
+  PG -d fddp -c "ALTER SYSTEM SET max_connections = 300" &&
+  PGPASSWORD=fddp_dev_local_only psql -X -q -h localhost -p 5433 -U fddp_dev -d fddp_metrics -c "ALTER SYSTEM SET max_connections = 300" &&
+  docker restart fddp-postgres fddp-timescaledb &&
+  for i in $(seq 1 60); do PG -d fddp -c 'SELECT 1' >/dev/null 2>&1 && PGPASSWORD=fddp_dev_local_only psql -X -q -h localhost -p 5433 -U fddp_dev -d fddp_metrics -c 'SELECT 1' >/dev/null 2>&1 && break; sleep 2; done &&
+  PG -d fddp -c "CREATE DATABASE fddp_go_test OWNER fddp_dev" &&
+  docker run -d --name fddp-harness-redis -p 6479:6379 redis:7-alpine &&
+  for i in $(seq 1 30); do docker exec fddp-harness-redis redis-cli ping 2>/dev/null | grep -q PONG && break; sleep 1; done
+}
+step harness-setup harness_setup
+
+# ---- 2. databases (Tasks 5, 6, 16) ----
+for c in db-migrate-all db-migrate-rerun db-11-tables db-tenant-id-columns db-rls-enabled-11 db-app-role db-rls-isolation db-tenant-status db-tenant-retention ts-migrate; do
+  step "$c" bash "$H/db-checks.sh" "$c" "$R"
+done
+role_passwords() {  # as 06_regression/setup-disposable-db.sh
+  (cd "$R" && POSTGRES_USER=fddp_dev POSTGRES_PASSWORD=fddp_dev_local_only POSTGRES_DB=fddp_go_test bash packages/db-schema/migrate.sh | tail -1) &&
+  PG -d fddp -c "ALTER ROLE fddp_app PASSWORD 'fddp_app_local_only'" -c "ALTER ROLE fddp_audit_relay PASSWORD 'fddp_audit_relay_local_only'" \
+     -c "ALTER ROLE fddp_audit_writer PASSWORD 'fddp_audit_writer_local_only'" -c "ALTER ROLE fddp_alert_relay PASSWORD 'fddp_alert_relay_local_only'" &&
+  PGPASSWORD=fddp_dev_local_only psql -X -q -h localhost -p 5433 -U fddp_dev -d fddp_metrics \
+     -c "ALTER ROLE fddp_metrics_app PASSWORD 'fddp_metrics_app_local_only'" -c "ALTER ROLE fddp_metrics_reader PASSWORD 'fddp_metrics_reader_local_only'"
+}
+step harness-roles role_passwords
+
+# ---- 3. Python venv (drift engine, validators) ----
+venv_setup() {
+  rm -rf "$W/de-copy" && cp -a "$R/packages/drift-engine" "$W/de-copy" &&
+  python3 -m venv "$W/venv" && "$W/venv/bin/pip" install -q "$W/de-copy[test]" openapi-spec-validator pyyaml ruff
+}
+step harness-venv venv_setup
+export STREAM_WORKER_TEST_PYTHON="$W/venv/bin/python" PATH="$W/venv/bin:$PATH"
+
+# ---- 4. Go suites (every module; Tasks 8-20) ----
+go_all() {
+  local m n rc=0 v b t
+  for m in $(go_modules); do
+    n=$(echo "$m" | tr / _)
+    ( cd "$R/$m" && module_env "$m"
+      go vet ./... > "$O/logs/go-vet-$n.log" 2>&1; v=$?
+      go build -o /dev/null ./... > "$O/logs/go-build-$n.log" 2>&1; b=$?
+      go test -count=1 -p 1 -json ./... > "$O/go/$m.json" 2> "$O/logs/go-test-$n.stderr"; t=$?
+      echo "$m vet=$v build=$b test=$t PASS=$(grep -c '"Action":"pass","Package"[^}]*"Test"' "$O/go/$m.json") FAIL=$(grep -c '"Action":"fail","Package"[^}]*"Test"' "$O/go/$m.json") SKIP=$(grep -c '"Action":"skip","Package"[^}]*"Test"' "$O/go/$m.json")"
+      [ $v = 0 ] && [ $b = 0 ] && [ $t = 0 ] ) || rc=1
+  done
+  return $rc
+}
+mkdir -p "$O/go/apps" "$O/go/workers" "$O/go/packages" "$O/go/sdks"
+step go-all-modules go_all
+
+go_hygiene() {
+  local rc=0 m f
+  f=$(cd "$R" && gofmt -l $(find . -name '*.go' -not -path '*/gen/*' -not -path '*/node_modules/*'))
+  [ -z "$f" ] && echo "gofmt: clean" || { echo "gofmt: needs formatting:"; echo "$f"; rc=1; }
+  for m in $(go_modules); do
+    ( cd "$R/$m" && go build -mod=readonly -o /dev/null ./... ) && echo "build -mod=readonly OK $m" || { echo "build FAIL $m"; rc=1; }
+    ( cd "$R/$m" && module_env "$m" && go test -race -count=1 -p 1 ./... > "$O/logs/race-$(echo "$m" | tr / _).log" 2>&1 ) \
+      && echo "race OK $m" || { echo "race FAIL $m"; rc=1; }
+  done
+  return $rc
+}
+step go-hygiene go_hygiene
+
+# ---- 5. other CI workflows (Task 2) ----
+step yaml-lint "$W/venv/bin/python" -I -c "
+import sys,glob,yaml
+R=sys.argv[1]
+fs=sorted(set(f for f in glob.glob(R+'/**/*.y*ml',recursive=True)+glob.glob(R+'/.github/workflows/*.yml') if 'node_modules' not in f))
+for f in fs: list(yaml.safe_load_all(open(f,encoding='utf-8')))
+print('YAML parse OK:', len(fs), 'files')" "$R"
+schema_contracts() {
+  (cd "$R" && openapi-spec-validator packages/schema-contracts/openapi/openapi.yaml) &&
+  (cd "$R" && for f in packages/schema-contracts/events/v1/*.proto; do protoc --proto_path=packages/schema-contracts -o /dev/null "$f" || exit 1; done && echo "protos OK")
+}
+step schema-contracts schema_contracts
+step docs-lint bash -c "cd '$R' && npx --yes markdownlint-cli2@0.13.0 '**/*.md' '#node_modules'"
+step docs-links "$W/venv/bin/python" -I "$H/check_links.py" "$R"
+python_projects() {
+  (cd "$R/packages/drift-engine" && ruff check --no-cache . && "$W/venv/bin/python" -m pytest -q -p no:cacheprovider --junitxml="$O/py/junit.xml") || return 1
+  # sdks/python-sdk: python.yml skips it while it has no pyproject/requirements (README only).
+  if [ -f "$R/sdks/python-sdk/pyproject.toml" ] || [ -f "$R/sdks/python-sdk/requirements.txt" ]; then echo "python-sdk has code: not handled"; return 1; fi
+  echo "sdks/python-sdk: no code yet (python.yml skips it the same way)"
+}
+step python-projects python_projects
+node_sdk() {  # node-sdk.yml skips while sdks/node-sdk has no package.json
+  if [ -f "$R/sdks/node-sdk/package.json" ]; then echo "node-sdk has code: not handled"; return 1; fi
+  echo "sdks/node-sdk: no package.json yet (node-sdk.yml skips it the same way)"
+}
+step node-sdk node_sdk
+
+# ---- 6. generated code and structure (Tasks 1, 4, 18, audit) ----
+regen() {
+  rm -rf "$W/gen" && mkdir -p "$W/gen" && cp -a "$R" "$W/gen/work" && local G="$W/gen/work" g
+  for g in $(cd "$G" && find . -path '*/gen/generate.sh' | sort); do
+    (cd "$G/$(dirname "$(dirname "$g")")" && bash gen/generate.sh) || { echo "generate failed: $g"; return 1; }
+  done
+  diff -rq -x node_modules -x dist "$R" "$G" && echo "regenerated Go bindings byte-identical"
+}
+step proto-regen-identical regen
+stray_gomod() {  # the structure check must still reject an unauthorized go.mod (AC-43)
+  rm -rf "$W/stray" && cp -a "$R" "$W/stray" && printf 'module stray\n\ngo 1.22\n' > "$W/stray/tools/go.mod" &&
+  if (cd "$W/stray" && bash tools/verify-structure.sh); then echo "stray go.mod NOT detected"; return 1; else echo "stray go.mod detected (expected)"; fi
+}
+step structure-stray-gomod stray_gomod
+
+# ---- 7. dashboard (Task 17), in a copy ----
+dashboard() {
+  # A full copy: generate:api reads ../../packages/schema-contracts relative to the app.
+  rm -rf "$W/dash" && cp -a "$R" "$W/dash" || return 1
+  local D="$W/dash/apps/web-dashboard"
+  (cd "$D" && npm ci --no-audit --no-fund) || return 1
+  (cd "$D" && npm run generate:api) || return 1
+  diff -r "$R/apps/web-dashboard/src/api/generated" "$D/src/api/generated" && echo "generated client identical to committed" || return 1
+  (cd "$D" && npm run typecheck) || return 1
+  (cd "$D" && npx vitest run --reporter=default --reporter=json --outputFile="$O/ts/vitest.json") || return 1
+  (cd "$D" && npm run build) || return 1
+  if grep -rl -e "dev-token-input" -e "DEVELOPMENT ONLY" "$D/dist" >/dev/null; then echo "DEVELOPMENT TOKEN UI FOUND in dist"; return 1; fi
+  echo "no development token UI in dist"
+}
+step web-dashboard dashboard
+
+# ---- 8. dev stack down (Task 3), last ----
+stack_down() {
+  docker rm -f fddp-harness-redis >/dev/null 2>&1 || true
+  (cd "$R" && make dev-down) || return 1
+  local v n=0
+  for v in postgres-data timescaledb-data kafka-data redis-data minio-data; do
+    docker volume inspect "fddp-local-dev_$v" >/dev/null 2>&1 && n=$((n + 1)) || echo "missing volume fddp-local-dev_$v"
+  done
+  [ "$(docker ps -q --filter name=fddp- | wc -l)" = 0 ] || { echo "containers still running"; return 1; }
+  [ $n = 5 ] && echo "stack stopped; 5 data volumes kept"
+}
+step dev-stack-down-keeps-volumes stack_down
+
+echo "steps:"; cat "$O/steps.tsv"

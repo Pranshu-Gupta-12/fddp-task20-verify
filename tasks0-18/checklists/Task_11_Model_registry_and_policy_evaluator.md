@@ -1,0 +1,13 @@
+# Task 11: Model Registry Service and the in-process RBAC evaluator
+
+Rebuilt from `apps/model-registry-service/README.md`, `packages/rbac-policy/README.md` ("What Task 11 added"), and the tests in both. The audit tests in this service belong to the Platform Audit Capability (AUD-xx), not here. Owner decision: ACCEPT / REJECT / CHANGE: ______
+
+| ID | Requirement | Check | Needs | Source |
+|---|---|---|---|---|
+| T11-01 | `policy.go` embeds `policy.yaml` and answers `Authorize(role, resource, action)` for model / model_version without duplicating the matrix | `go:packages/rbac-policy:TestAuthorize_ModelVersionResource_FullCRUDRoles`; `go:packages/rbac-policy:TestMustLoad_DoesNotPanicOnValidEmbeddedPolicy` | — | rbac-policy README |
+| T11-02 | The five endpoints exist and match the OpenAPI contract: POST/GET `/v1/models`, GET `/v1/models/{id}`, POST `/v1/models/{id}/versions`, PATCH `/v1/models/{id}/versions/{version_id}` | `go:apps/model-registry-service:TestCreateModel_Success`; `go:apps/model-registry-service:TestGetModel_Success`; `go:apps/model-registry-service:TestCreateModelVersion_Success`; `go:apps/model-registry-service:TestUpdateModelVersion_StatusUpdate_Success`; `review` | — | README "Endpoints" |
+| T11-03 | Errors: 401 unauthenticated; 400 for validation errors, malformed ids and bad status; 404 not found or missing parent; 409 duplicate name | `go:apps/model-registry-service:TestUnauthenticatedRequest_Returns401`; `go:apps/model-registry-service:TestCreateModel_*`; `go:apps/model-registry-service:TestGetModel_*`; `go:apps/model-registry-service:TestCreateModelVersion_*`; `go:apps/model-registry-service:TestUpdateModelVersion_*` | — | handlers_test.go |
+| T11-04 | RBAC per endpoint for all five roles: Viewer read-only, Billing Admin denied everything | `go:apps/model-registry-service:TestRBAC_*` | — | README "Authentication and authorization" |
+| T11-05 | Tenant isolation on real Postgres: another tenant's models can't be read, listed or written under; a body `tenant_id` is ignored | `go:apps/model-registry-service:TestIntegration_CrossTenantIsolation_*`; `go:apps/model-registry-service:TestIntegration_TenantSpoofing_CrossTenantReadViaHTTP`; `go:apps/model-registry-service:TestListModels_ReturnsOnlyCallersModels` | PG | README "Tenant isolation" |
+| T11-06 | RLS is set per transaction (`SET LOCAL`), does not leak between transactions, and fails closed with no tenant context | `go:apps/model-registry-service:TestIntegration_TransactionLocalRLS_SettingDoesNotLeakAcrossTransactions`; `go:apps/model-registry-service:TestIntegration_FailClosed_NoTenantContextSeesZeroRows` | PG | README |
+| T11-07 | The "out of scope for this task" list is still accurate | `review` | — | README |

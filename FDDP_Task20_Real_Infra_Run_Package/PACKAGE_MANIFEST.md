@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r4 (2026-12-08, owner-approved):** the checkpoint ZIP now carries two fixes, so the repository rows below that say it is unmodified describe r1–r3 only. (1) NS-83.2 / NS-86: `workers/notification-dispatch-worker` logs broker connection failures as `transient_failure` `stage:fetch` (`consumer.go`, `main.go`; new `broker_hook_test.go`). (2) NS-05: four markdownlint findings fixed in three READMEs (formatting only) and the root duplicate of the EDD added to `.markdownlint-cli2.jsonc` ignores. The tree is now 416 files. See `CHANGELOG_r4.md` at the repository root for hashes.
+
 > **Revision r3 (2026-12-07, owner-approved).** Built from r2 to fix an image-build
 > failure: the invalid `replace gopkg.in/yaml.v3 => github.com/go-yaml/yaml v3.0.1+incompatible`
 > was removed from the 14 checkpoint `go.mod` files, the two Task 19 kit templates and the NS
@@ -21,7 +23,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `d4bf0744afc4377e280b84cc691a6bca60cb919149b461a6c09f2071039a2b74` | Task 20 checkpoint after Amendment A2 (415 files; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `4c6eb724ed9054d655b4cdb87c7ba9ba763c9d58189ce4fc951d5fc9fa63eef1` | Task 20 checkpoint after Amendment A2 (416 files in r4; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `ab4ccd296824839c2a7633989130bc28849d246035f8de2b02af7c412447abcc` | Task 19 audit kit, **unchanged** (optional AE-79 only) |
 
@@ -49,7 +51,7 @@ The package contains exactly the files allowed by proposal §6.
 | `compose/ae20-isolated.override.yml` | Run A: internal network; every host port removed (`!reset []`) | New |
 | `compose/ns20-isolated.override.yml` | Run B: the same isolation, plus the `mailpit` service (STARTTLS required; its certificate comes from a volume the runner fills) | New |
 | `runner/Dockerfile` | Runner image: Go 1.24.7, Python 3.12 with `drift-engine`, `psql`, `curl`. It verifies `SHA256SUMS.txt` (runner and kit files), the inputs and the checkpoint tree. | New, adapted from Task 19 |
-| `runner/expected-inputs.sha256`, `runner/checkpoint-tree.sha256` | Pins the three inputs and the 415-file checkpoint tree | New |
+| `runner/expected-inputs.sha256`, `runner/checkpoint-tree.sha256` | Pins the three inputs and the 416-file checkpoint tree | New |
 | `runner/runner-entrypoint.sh` | `run-a` and `run-b`, steps 0–9: secrets, inputs, services and freshness, prep, identity, kit, tree, sanitize, summary | New, adapted from Task 19 |
 | `runner/warm-build.sh` | Builds every Go binary of both runs once, at image build | New, adapted from Task 19 |
 | `runner/service-control.sh` | Stop/start allowlist through signal files | **Verbatim** from the Task 19 package, SHA-256 `6e812eef606a7ab67b4ee480250685f9659092d8b42cf5c90ffc06a7845aae99` |

@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       include_ae79:
-        description: "Also run the optional AE-79 audit kit (never part of NS-86)"
+        description: "Also run the AE-79 audit kit (never part of NS-86; needed for the AUD-xx rows of tasks-0-18)"
         type: boolean
-        default: false
+        default: true
 permissions:
   contents: read
 jobs:
@@ -51,4 +51,81 @@ jobs:
         with:
           name: fddp-task20-real-infra-results
           path: FDDP_Task20_Real_Infra_Run_Package/results/runs/
+          retention-days: 30
+
+  # Tasks 0-18 acceptance (owner decision 2026-12-08): every checklist row in
+  # tasks0-18/checklists, against the same checkpoint and the repo's own dev
+  # stack. Runs after `verify` (even if it failed) so it can read the audit-kit
+  # results (AE-79) for AUD-xx rows when include_ae79 was set.
+  tasks-0-18:
+    needs: verify
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Package integrity
+        working-directory: FDDP_Task20_Real_Infra_Run_Package
+        run: sha256sum -c --quiet SHA256SUMS.txt
+      - name: Unpack the checkpoint
+        run: |
+          set -euo pipefail
+          zips=(FDDP_Task20_Real_Infra_Run_Package/inputs/feature-drift-platform-*.zip)
+          [ "${#zips[@]}" = 1 ] || { echo "expected one checkpoint zip"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/ckpt" && unzip -q "${zips[0]}" -d "$RUNNER_TEMP/ckpt"
+          echo "REPO=$RUNNER_TEMP/ckpt/feature-drift-platform" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_TEMP/tasks0-18-out" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.7"
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Tools (protoc, protoc-gen-go, psql)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq protobuf-compiler postgresql-client
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.34.2
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          protoc --version; "$(go env GOPATH)/bin/protoc-gen-go" --version; psql --version
+      - name: Run every step (dev stack, databases, suites, workflows)
+        run: bash tasks0-18/run-acceptance.sh "$REPO" "$OUT"
+      - name: Fetch audit-kit results (AE-79) from the verify job
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: fddp-task20-real-infra-results
+          path: ${{ runner.temp }}/task20-results
+      - name: Evaluate the checklists
+        if: always()
+        run: |
+          set -uo pipefail
+          kit=$(find "$RUNNER_TEMP/task20-results" -path '*audit-kit/results.txt' 2>/dev/null | head -1 || true)
+          echo "audit-kit results: ${kit:-none}"
+          export PATH="$OUT/work/venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
+          python3 -I tasks0-18/checker.py tasks0-18/checklists "$REPO" "$OUT" "$kit"
+      - name: Stop anything left running (always)
+        if: always()
+        run: |
+          docker rm -f fddp-harness-redis >/dev/null 2>&1 || true
+          docker compose -f "$REPO/tools/local-dev-stack/docker-compose.yml" down -v >/dev/null 2>&1 || true
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fddp-tasks0-18-results
+          path: |
+            ${{ runner.temp }}/tasks0-18-out/RESULTS.md
+            ${{ runner.temp }}/tasks0-18-out/results.json
+            ${{ runner.temp }}/tasks0-18-out/steps.tsv
+            ${{ runner.temp }}/tasks0-18-out/logs/
+            ${{ runner.temp }}/tasks0-18-out/go/
+            ${{ runner.temp }}/tasks0-18-out/py/
+            ${{ runner.temp }}/tasks0-18-out/ts/
           retention-days: 30
