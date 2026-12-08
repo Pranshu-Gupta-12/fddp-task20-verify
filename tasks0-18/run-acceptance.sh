@@ -30,13 +30,21 @@ step() {  # step <id> <command...>
 }
 
 # ---- environment for the Go suites (06_regression/env.sh, dev-stack ports) ----
-export POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp POSTGRES_USER=fddp_app POSTGRES_PASSWORD=fddp_app_local_only
-export POSTGRES_ADMIN_USER=fddp_dev POSTGRES_ADMIN_PASSWORD=fddp_dev_local_only
-export TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_DB=fddp_metrics TIMESCALE_USER=fddp_metrics_app TIMESCALE_PASSWORD=fddp_metrics_app_local_only
-export TEST_REDIS_ADDR=localhost:6379 REDIS_ADDR=localhost:6379 REDIS_PASSWORD=fddp_dev_local_only
-export TEST_POSTGRES_OWNER_DSN="postgres://fddp_dev:fddp_dev_local_only@localhost:5432/fddp?sslmode=disable"
-export TEST_POSTGRES_APP_DSN="postgres://fddp_app:fddp_app_local_only@localhost:5432/fddp?sslmode=disable"
-export QUERY_TEST_TSDB_OWNER_USER=fddp_dev QUERY_TEST_TSDB_OWNER_PASSWORD=fddp_dev_local_only QUERY_TEST_METRICS_WRITER_PASSWORD=fddp_metrics_app_local_only
+# Exported only by go_env(), AFTER the stack and databases are set up: docker compose
+# reads POSTGRES_*/TIMESCALE_*/REDIS_* for interpolation, so exporting these before
+# `make dev-up` would create the containers with the app role as superuser (run 5).
+go_env() {
+  export POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp POSTGRES_USER=fddp_app POSTGRES_PASSWORD=fddp_app_local_only
+  export POSTGRES_ADMIN_USER=fddp_dev POSTGRES_ADMIN_PASSWORD=fddp_dev_local_only
+  export TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_DB=fddp_metrics TIMESCALE_USER=fddp_metrics_app TIMESCALE_PASSWORD=fddp_metrics_app_local_only
+  export TEST_REDIS_ADDR=localhost:6379 REDIS_ADDR=localhost:6379 REDIS_PASSWORD=fddp_dev_local_only
+  export TEST_POSTGRES_OWNER_DSN="postgres://fddp_dev:fddp_dev_local_only@localhost:5432/fddp?sslmode=disable"
+  export TEST_POSTGRES_APP_DSN="postgres://fddp_app:fddp_app_local_only@localhost:5432/fddp?sslmode=disable"
+  export QUERY_TEST_TSDB_OWNER_USER=fddp_dev QUERY_TEST_TSDB_OWNER_PASSWORD=fddp_dev_local_only QUERY_TEST_METRICS_WRITER_PASSWORD=fddp_metrics_app_local_only
+}
+# The stack must be created with the repository's own defaults: clear anything inherited.
+unset POSTGRES_HOST POSTGRES_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD TIMESCALE_HOST TIMESCALE_PORT TIMESCALE_DB \
+      TIMESCALE_USER TIMESCALE_PASSWORD REDIS_PASSWORD REDIS_PORT KAFKA_PORT MINIO_ROOT_USER MINIO_ROOT_PASSWORD MINIO_API_PORT MINIO_CONSOLE_PORT
 PG() { PGPASSWORD=fddp_dev_local_only psql -X -q -v ON_ERROR_STOP=1 -h localhost -U fddp_dev "$@"; }
 go_modules() { (cd "$R" && find apps workers packages sdks -maxdepth 2 -name go.mod 2>/dev/null | xargs -n1 dirname | sort); }
 module_env() {  # per-module overrides, as in 06_regression
@@ -103,6 +111,7 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
      -c "ALTER ROLE fddp_metrics_app PASSWORD 'fddp_metrics_app_local_only'" -c "ALTER ROLE fddp_metrics_reader PASSWORD 'fddp_metrics_reader_local_only'"
 }
 step harness-roles role_passwords
+go_env  # from here on: the Go suites' environment (06_regression/env.sh, dev-stack ports)
 
 # ---- 3. Python venv (drift engine, validators) ----
 venv_setup() {

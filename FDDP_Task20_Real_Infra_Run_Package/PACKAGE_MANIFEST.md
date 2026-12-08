@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r6 (2026-12-08, owner-approved, option a):** the audit kit's S7 restarted audit-service before Kafka accepted connections (run 5: AE-79 22 PASS, 1 FAIL). `verify-audit-real-infra.sh` now restarts it in S7 the way a supervisor would (wait for Kafka, restart on an early exit). Product code and the checkpoint are unchanged. See `CHANGELOG_r6.md`.
+
 > **r5 (2026-12-08, owner-approved):** `minio/minio:RELEASE.2024-07-16T23-46-41Z` is no longer distributed (Docker Hub repository removed; quay.io gated; dl.min.io 410 Gone), which stopped run 3 at `docker pull`. The checkpoint's Task 3 dev stack now builds the same release from MinIO's official source (`tools/local-dev-stack/minio/Dockerfile`, commit `3535197f`) as `fddp-local/minio:RELEASE.2024-07-16T23-46-41Z`; the launchers build it (instead of pulling) when AE-79 is requested and pin both the compose file and the Dockerfile. The tree is now 417 files. See `CHANGELOG_r5.md`.
 
 > **r4 (2026-12-08, owner-approved):** the checkpoint ZIP now carries two fixes, so the repository rows below that say it is unmodified describe r1–r3 only. (1) NS-83.2 / NS-86: `workers/notification-dispatch-worker` logs broker connection failures as `transient_failure` `stage:fetch` (`consumer.go`, `main.go`; new `broker_hook_test.go`). (2) NS-05: four markdownlint findings fixed in three READMEs (formatting only) and the root duplicate of the EDD added to `.markdownlint-cli2.jsonc` ignores. The tree is now 416 files. See `CHANGELOG_r4.md` at the repository root for hashes.
@@ -27,7 +29,7 @@
 |---|---|---|
 | `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `e5acee57a3eb811830dec3455f80c46248771567abf276d10ca069534b4cbd5a` | Task 20 checkpoint after Amendment A2 (417 files in r5; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
-| `inputs/audit-real-infra-verification-kit.zip` | `ab4ccd296824839c2a7633989130bc28849d246035f8de2b02af7c412447abcc` | Task 19 audit kit, **unchanged** (optional AE-79 only) |
+| `inputs/audit-real-infra-verification-kit.zip` | `db3d5f2d58f2ae7f9b263ed817c21c1ce1c623aea1fc48ffaded7a423a1cd97b` | Task 19 audit kit, **unchanged** (optional AE-79 only) |
 
 The compose base file is `tools/local-dev-stack/docker-compose.yml`. It is
 extracted from the pinned checkpoint ZIP at run time, and its SHA-256
