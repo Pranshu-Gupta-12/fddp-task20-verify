@@ -44,7 +44,7 @@ PROJ_B=fddp-ns20
 MIN_COMPOSE=2.24.4
 CHECKPOINT=inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip
 COMPOSE_ENTRY=feature-drift-platform/tools/local-dev-stack/docker-compose.yml
-COMPOSE_SHA=522dd01f71caef4aead8f6006a96e879df6b75661ead2152650ddfd66b5c1a19
+COMPOSE_SHA=878eb5c6e2ead86f618bff54e3023164ce74eebedb71a97dd12b62eedada673e
 MINIO_DF_ENTRY=feature-drift-platform/tools/local-dev-stack/minio/Dockerfile
 MINIO_DF_SHA=1a809b6ecaf84a1bd1d35632935fc9e28f97651e10e632466b8f8b9ab217b033
 WORK="$ROOT/work"
@@ -52,7 +52,7 @@ BASE="$WORK/compose-base/docker-compose.yml"
 RUNS="$ROOT/results/runs"
 MAILPIT_IMAGE=axllent/mailpit:v1.31.3
 declare -A EXPECTED=(
-  [inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip]=e5acee57a3eb811830dec3455f80c46248771567abf276d10ca069534b4cbd5a
+  [inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip]=1162885fc989fd631cb358e59ebf8c057741d73731787f367542f5de09dbe778
   [inputs/alert-engine-real-infra-verification-kit.zip]=5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d
   [inputs/audit-real-infra-verification-kit.zip]=db3d5f2d58f2ae7f9b263ed817c21c1ce1c623aea1fc48ffaded7a423a1cd97b
 )

@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r7 (2026-12-09):** fixes from the Tasks 0-18 code review (22 tickets; see `CHANGELOG_r7.md`): CI path filters and validation loops, a DB-schema/RBAC CI workflow, Kafka reachable from the host, atomic migrations, migration 0021 (tenant-consistent foreign keys, per-tenant SSO subjects, API keys only for active tenants), an active-tenant check for logins, model-registry hardening, ingestion scope and deprecated-version checks, an archival memory cap, baseline fixes, and 400 instead of 500 for credential-like text. The tree is now 431 files.
+
 > **r6 (2026-12-08, owner-approved, option a):** the audit kit's S7 restarted audit-service before Kafka accepted connections (run 5: AE-79 22 PASS, 1 FAIL). `verify-audit-real-infra.sh` now restarts it in S7 the way a supervisor would (wait for Kafka, restart on an early exit). Product code and the checkpoint are unchanged. See `CHANGELOG_r6.md`.
 
 > **r5 (2026-12-08, owner-approved):** `minio/minio:RELEASE.2024-07-16T23-46-41Z` is no longer distributed (Docker Hub repository removed; quay.io gated; dl.min.io 410 Gone), which stopped run 3 at `docker pull`. The checkpoint's Task 3 dev stack now builds the same release from MinIO's official source (`tools/local-dev-stack/minio/Dockerfile`, commit `3535197f`) as `fddp-local/minio:RELEASE.2024-07-16T23-46-41Z`; the launchers build it (instead of pulling) when AE-79 is requested and pin both the compose file and the Dockerfile. The tree is now 417 files. See `CHANGELOG_r5.md`.
@@ -27,13 +29,13 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `e5acee57a3eb811830dec3455f80c46248771567abf276d10ca069534b4cbd5a` | Task 20 checkpoint after Amendment A2 (417 files in r5; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `1162885fc989fd631cb358e59ebf8c057741d73731787f367542f5de09dbe778` | Task 20 checkpoint after Amendment A2 (431 files in r7; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `db3d5f2d58f2ae7f9b263ed817c21c1ce1c623aea1fc48ffaded7a423a1cd97b` | Task 19 audit kit, **unchanged** (optional AE-79 only) |
 
 The compose base file is `tools/local-dev-stack/docker-compose.yml`. It is
 extracted from the pinned checkpoint ZIP at run time, and its SHA-256
-`522dd01f71caef4aead8f6006a96e879df6b75661ead2152650ddfd66b5c1a19` is
+`878eb5c6e2ead86f618bff54e3023164ce74eebedb71a97dd12b62eedada673e` is
 identical to the Task 19 checkpoint's copy.
 
 The previous checkpoint
@@ -55,7 +57,7 @@ The package contains exactly the files allowed by proposal §6.
 | `compose/ae20-isolated.override.yml` | Run A: internal network; every host port removed (`!reset []`) | New |
 | `compose/ns20-isolated.override.yml` | Run B: the same isolation, plus the `mailpit` service (STARTTLS required; its certificate comes from a volume the runner fills) | New |
 | `runner/Dockerfile` | Runner image: Go 1.24.7, Python 3.12 with `drift-engine`, `psql`, `curl`. It verifies `SHA256SUMS.txt` (runner and kit files), the inputs and the checkpoint tree. | New, adapted from Task 19 |
-| `runner/expected-inputs.sha256`, `runner/checkpoint-tree.sha256` | Pins the three inputs and the 417-file checkpoint tree | New |
+| `runner/expected-inputs.sha256`, `runner/checkpoint-tree.sha256` | Pins the three inputs and the 431-file checkpoint tree | New |
 | `runner/runner-entrypoint.sh` | `run-a` and `run-b`, steps 0–9: secrets, inputs, services and freshness, prep, identity, kit, tree, sanitize, summary | New, adapted from Task 19 |
 | `runner/warm-build.sh` | Builds every Go binary of both runs once, at image build | New, adapted from Task 19 |
 | `runner/service-control.sh` | Stop/start allowlist through signal files | **Verbatim** from the Task 19 package, SHA-256 `6e812eef606a7ab67b4ee480250685f9659092d8b42cf5c90ffc06a7845aae99` |

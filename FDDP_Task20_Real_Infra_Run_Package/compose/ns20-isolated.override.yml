@@ -1,7 +1,7 @@
 # compose/ns20-isolated.override.yml — Run B isolation (Task 20 run package)
 #
 # Applied on top of the checkpoint's tools/local-dev-stack/
-# docker-compose.yml (SHA-256 522dd01f..., r5: MinIO built from source, extracted from the pinned
+# docker-compose.yml (SHA-256 878eb5c6..., r7: Kafka host listener, r5: MinIO built from source, extracted from the pinned
 # checkpoint ZIP by the launcher) as compose project "fddp-ns20":
 #
 #   docker compose -p fddp-ns20 -f work/compose-base/docker-compose.yml \
