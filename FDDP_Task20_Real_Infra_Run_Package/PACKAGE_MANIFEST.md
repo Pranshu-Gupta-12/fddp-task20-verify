@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r10 (2026-12-10):** the owner's 14 CHANGE decisions from the review of the 26 REVIEW rows (see `CHANGELOG_r10.md`): documentation brought up to date (EDD sign-off, root README, CI README, schema-contracts, db-schema, auth-middleware, model-registry, alert-rule and audit READMEs), ADR-0004, ADR-0006 and ADR-0010 Accepted, ADR-0005 accepted as future work, ADR-0007/0008 tenant-consistency wording, and one test comment. No code, migration or contract changes. The tree is still 452 files.
+
 > **r9 (2026-12-10):** one test fix after run #8 (see `CHANGELOG_r9.md`): `TestIntegration_Audit_BaselineCreated` no longer expects the r8 server-managed stats fields in the audit payload, which leaves them out by design. No product behaviour changes. The tree is still 452 files.
 
 > **r8 (2026-12-09):** the owner's decisions on the two open review items and the notification-service tenant check (see `CHANGELOG_r8.md`): migration 0022 (baseline statistics lifecycle, retention-policy format, two least-privileged worker roles and their discovery functions), the new `workers/baseline-stats-worker` (ADR-0010), a tenant-isolated raw-archive retention purge in the archival worker, baseline API status fields (OpenAPI and dashboard client), the active-tenant check in notification-service, and gofmt fixes to two r7 files. The tree is now 452 files.
@@ -33,7 +35,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `294075805708cab95550252aaa2716266aa2e7f09b67c4f1a050f1bd4e61ddb5` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `deecfa2dd0aedab1ddfd4a742ee9507aced7eb5bb73d81fafb274495d61362b1` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `db3d5f2d58f2ae7f9b263ed817c21c1ce1c623aea1fc48ffaded7a423a1cd97b` | Task 19 audit kit, **unchanged** (optional AE-79 only) |
 

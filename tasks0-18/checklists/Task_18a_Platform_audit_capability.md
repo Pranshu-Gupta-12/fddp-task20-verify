@@ -39,6 +39,6 @@ Source: `Downloads\audit-capability-prompt.md` §11. Criterion IDs are the origi
 | AUD-31 | Build hygiene in every Go module | `job:go-hygiene` | — | §11 |
 | AUD-32 | Frozen regression. **Proposed SUPERSEDED**: replaced by "every suite passes on the final code" | `job:go-all-modules`; `job:python-projects`; `job:web-dashboard` | PG TS RD KF S3 | §11 |
 | AUD-33 | The structure check passes. **Proposed SUPERSEDED** for the scope diff vs the pre-audit baseline (can't be re-measured) | `cmd:bash tools/verify-structure.sh`; `review` | — | §11 |
-| AUD-34 | ADR-0006 and the READMEs describe guarantees G-1…G-9 as tested and state the `fddp_app` forgery limitation. **ADR-0006 is still "Proposed"** | `review` | — | §11 |
+| AUD-34 | ADR-0006 and the READMEs describe guarantees G-1…G-10 as tested and state the `fddp_app` forgery limitation. ADR-0006 Accepted by the owner on 2026-12-10 | `review` | — | §11 |
 | AUD-35 | `packages/audit/README.md` publishes the integration contract with a worked example | `review` | — | §11 |
 | AUD-36 | Docs lint: no findings after the r4 fix; links resolve | `job:docs-lint`; `job:docs-links` | — | §11 |
