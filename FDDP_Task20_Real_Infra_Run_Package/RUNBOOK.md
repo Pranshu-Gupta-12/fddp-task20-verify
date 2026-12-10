@@ -18,7 +18,7 @@ nothing in the repository is changed. Use **disposable** machines and stacks onl
 
    | Input | SHA-256 |
    |---|---|
-   | `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `1162885f…e778` |
+   | `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `a70c00b7…b54f` |
    | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299f…381d` |
    | `inputs/audit-real-infra-verification-kit.zip` | `db3d5f2d…d97b` |
 
@@ -27,7 +27,7 @@ nothing in the repository is changed. Use **disposable** machines and stacks onl
 | bash | PowerShell | What it does |
 |---|---|---|
 | `preflight` | `-Step Preflight` | Read-only checks: package hashes; local Docker engine 24 or later in Linux mode; Compose 2.24.4 or later; memory and disk; **no** `fddp-*` container and no `fddp-ae20` / `fddp-ns20` volume or network; the compose file extracted from the checkpoint ZIP (SHA-256 `3e34131f…`); and both merged configurations (no published host port, an internal network) |
-| `build` | `-Step Build` | `docker build -f runner/Dockerfile -t fddp-task20-runner:1 .`, which verifies `SHA256SUMS.txt`, the inputs and the 431-file checkpoint tree. Then it pulls postgres:16-alpine, timescale/timescaledb:2.15.2-pg16, apache/kafka:3.7.0, axllent/mailpit:v1.31.3 (and, with AE-79, builds MinIO from its official source: `work/minio-build.log`) and records the Mailpit digest |
+| `build` | `-Step Build` | `docker build -f runner/Dockerfile -t fddp-task20-runner:1 .`, which verifies `SHA256SUMS.txt`, the inputs and the 452-file checkpoint tree. Then it pulls postgres:16-alpine, timescale/timescaledb:2.15.2-pg16, apache/kafka:3.7.0, axllent/mailpit:v1.31.3 (and, with AE-79, builds MinIO from its official source: `work/minio-build.log`) and records the Mailpit digest |
 | `run-a` | `-Step RunA` | Fresh `fddp-ae20` → runner `run-a` → `down -v` |
 | `run-b` | `-Step RunB` | Fresh `fddp-ns20` → runner `run-b` → `down -v`; computes NS-86 |
 | `all` | *(default)* | preflight, build, run-a, run-b |

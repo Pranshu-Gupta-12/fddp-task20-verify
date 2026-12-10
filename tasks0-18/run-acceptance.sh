@@ -6,6 +6,7 @@
 #   <out>/logs/<step>.log      full output of each step
 #   <out>/go/<module>.json     `go test -json` per Go module
 #   <out>/py/junit.xml         pytest results (drift-engine)
+#   <out>/py/stats-junit.xml   pytest results (r8: workers/baseline-stats-worker)
 #   <out>/ts/vitest.json       Vitest results (web-dashboard)
 # Based on the Task 19 package's 06_regression scripts (the recipe behind the
 # 2026-11-04 run: 1,024 PASS / 0 FAIL / 0 SKIP), with the dev stack in place of
@@ -41,6 +42,7 @@ go_env() {
   export TEST_POSTGRES_OWNER_DSN="postgres://fddp_dev:fddp_dev_local_only@localhost:5432/fddp?sslmode=disable"
   export TEST_POSTGRES_APP_DSN="postgres://fddp_app:fddp_app_local_only@localhost:5432/fddp?sslmode=disable"
   export QUERY_TEST_TSDB_OWNER_USER=fddp_dev QUERY_TEST_TSDB_OWNER_PASSWORD=fddp_dev_local_only QUERY_TEST_METRICS_WRITER_PASSWORD=fddp_metrics_app_local_only
+  export TEST_ARCHIVE_RETENTION_PASSWORD=fddp_archive_retention_local_only  # r8: archival-worker retention integration test
 }
 # The stack must be created with the repository's own defaults: clear anything inherited.
 unset POSTGRES_HOST POSTGRES_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD TIMESCALE_HOST TIMESCALE_PORT TIMESCALE_DB \
@@ -100,13 +102,13 @@ harness_setup() {
 step harness-setup harness_setup
 
 # ---- 2. databases (Tasks 5, 6, 16) ----
-for c in db-migrate-all db-migrate-rerun db-11-tables db-tenant-id-columns db-rls-enabled-11 db-app-role db-rls-isolation db-tenant-status db-tenant-retention ts-migrate; do
+for c in db-migrate-all db-migrate-rerun db-11-tables db-tenant-id-columns db-rls-enabled-11 db-app-role db-rls-isolation db-tenant-status db-tenant-retention          db-0022-stats-columns db-0022-retention-format db-0022-roles ts-migrate; do
   step "$c" bash "$H/db-checks.sh" "$c" "$R"
 done
 role_passwords() {  # as 06_regression/setup-disposable-db.sh
   (cd "$R" && POSTGRES_USER=fddp_dev POSTGRES_PASSWORD=fddp_dev_local_only POSTGRES_DB=fddp_go_test bash packages/db-schema/migrate.sh | tail -1) &&
   PG -d fddp -c "ALTER ROLE fddp_app PASSWORD 'fddp_app_local_only'" -c "ALTER ROLE fddp_audit_relay PASSWORD 'fddp_audit_relay_local_only'" \
-     -c "ALTER ROLE fddp_audit_writer PASSWORD 'fddp_audit_writer_local_only'" -c "ALTER ROLE fddp_alert_relay PASSWORD 'fddp_alert_relay_local_only'" &&
+     -c "ALTER ROLE fddp_audit_writer PASSWORD 'fddp_audit_writer_local_only'" -c "ALTER ROLE fddp_alert_relay PASSWORD 'fddp_alert_relay_local_only'"      -c "ALTER ROLE fddp_baseline_stats PASSWORD 'fddp_baseline_stats_local_only'" -c "ALTER ROLE fddp_archive_retention PASSWORD 'fddp_archive_retention_local_only'" &&
   PGPASSWORD=fddp_dev_local_only psql -X -q -h localhost -p 5433 -U fddp_dev -d fddp_metrics \
      -c "ALTER ROLE fddp_metrics_app PASSWORD 'fddp_metrics_app_local_only'" -c "ALTER ROLE fddp_metrics_reader PASSWORD 'fddp_metrics_reader_local_only'"
 }
@@ -115,8 +117,10 @@ go_env  # from here on: the Go suites' environment (06_regression/env.sh, dev-st
 
 # ---- 3. Python venv (drift engine, validators) ----
 venv_setup() {
-  rm -rf "$W/de-copy" && cp -a "$R/packages/drift-engine" "$W/de-copy" &&
-  python3 -m venv "$W/venv" && "$W/venv/bin/pip" install -q "$W/de-copy[test]" openapi-spec-validator pyyaml ruff
+  rm -rf "$W/de-copy" "$W/bsw-copy" && cp -a "$R/packages/drift-engine" "$W/de-copy" &&
+  cp -a "$R/workers/baseline-stats-worker" "$W/bsw-copy" &&
+  python3 -m venv "$W/venv" && "$W/venv/bin/pip" install -q "$W/de-copy[test]" openapi-spec-validator pyyaml ruff &&
+  "$W/venv/bin/pip" install -q "$W/bsw-copy[test]"  # r8; drift engine already installed above
 }
 step harness-venv venv_setup
 export STREAM_WORKER_TEST_PYTHON="$W/venv/bin/python" PATH="$W/venv/bin:$PATH"
@@ -167,6 +171,8 @@ step docs-lint bash -c "cd '$R' && npx --yes markdownlint-cli2@0.13.0 '**/*.md' 
 step docs-links "$W/venv/bin/python" -I "$H/check_links.py" "$R"
 python_projects() {
   (cd "$R/packages/drift-engine" && ruff check --no-cache . && "$W/venv/bin/python" -m pytest -q -p no:cacheprovider --junitxml="$O/py/junit.xml") || return 1
+  # r8: the baseline statistics worker; its DB tests use TEST_POSTGRES_OWNER_DSN (go_env).
+  (cd "$R/workers/baseline-stats-worker" && ruff check --no-cache . && "$W/venv/bin/python" -m pytest -q -p no:cacheprovider --junitxml="$O/py/stats-junit.xml") || return 1
   # sdks/python-sdk: python.yml skips it while it has no pyproject/requirements (README only).
   if [ -f "$R/sdks/python-sdk/pyproject.toml" ] || [ -f "$R/sdks/python-sdk/requirements.txt" ]; then echo "python-sdk has code: not handled"; return 1; fi
   echo "sdks/python-sdk: no code yet (python.yml skips it the same way)"
@@ -208,6 +214,9 @@ dashboard() {
   echo "no development token UI in dist"
 }
 step web-dashboard dashboard
+
+# ---- 7b. r8 end-to-end chain on the real dev stack (Kafka, MinIO, Postgres, TimescaleDB) ----
+step e2e-baseline-chain bash "$H/e2e-chain.sh" "$R" "$W/e2e" "$W/venv/bin/python"
 
 # ---- 8. dev stack down (Task 3), last ----
 stack_down() {

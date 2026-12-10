@@ -43,14 +43,17 @@ for f in glob.glob(os.path.join(out, 'go', '**', '*.json'), recursive=True):
             go[mod][t] = 'fail' if 'fail' in (a, prev) else a
 
 py = defaultdict(dict)  # project -> "file::name" -> status
-jf = os.path.join(out, 'py', 'junit.xml')
-if os.path.isfile(jf):
+# r8: one junit file per Python project.
+for jname, proj in (('junit.xml', 'packages/drift-engine'), ('stats-junit.xml', 'workers/baseline-stats-worker')):
+    jf = os.path.join(out, 'py', jname)
+    if not os.path.isfile(jf):
+        continue
     for tc in ET.parse(jf).iter('testcase'):
         f = tc.get('classname', '').replace('.', '/') + '.py'
         st = 'fail' if tc.find('failure') is not None or tc.find('error') is not None else 'skip' if tc.find('skipped') is not None else 'pass'
         key = f + '::' + re.sub(r'\[.*\]$', '', tc.get('name', ''))  # parametrized cases fold into their test
-        prev = py['packages/drift-engine'].get(key)
-        py['packages/drift-engine'][key] = 'fail' if 'fail' in (st, prev) else 'skip' if 'skip' in (st, prev) else st
+        prev = py[proj].get(key)
+        py[proj][key] = 'fail' if 'fail' in (st, prev) else 'skip' if 'skip' in (st, prev) else st
 
 ts = defaultdict(dict)  # project -> "file::title" -> status
 vf = os.path.join(out, 'ts', 'vitest.json')
@@ -83,7 +86,8 @@ if os.environ.get('CHECKER_REUSE_CMD'):
 NEEDS_STACK = {s: 'dev-stack-healthy' for s in (
     'dev-stack-kafka-from-host', 'dev-stack-down-keeps-volumes', 'dev-stack-minio-version', 'harness-setup', 'harness-roles', 'ts-migrate',
     'db-migrate-all', 'db-migrate-rerun', 'db-11-tables', 'db-tenant-id-columns', 'db-rls-enabled-11',
-    'db-app-role', 'db-rls-isolation', 'db-tenant-status', 'db-tenant-retention')}
+    'db-app-role', 'db-rls-isolation', 'db-tenant-status', 'db-tenant-retention',
+    'db-0022-stats-columns', 'db-0022-retention-format', 'db-0022-roles', 'e2e-baseline-chain')}
 
 
 def pick(names, pattern):

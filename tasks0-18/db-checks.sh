@@ -18,12 +18,18 @@ case "$ID" in
     (cd "$R" && bash packages/db-schema/migrate.sh)
     want "$(q 'SELECT count(*) FROM schema_migrations')" "$NMIG" ;;
   db-migrate-rerun)
-    before=$(docker exec fddp-postgres pg_dump -U fddp_dev -d fddp -s | sha256sum)
+    # r8: pg_dump >= 16.10 (CVE-2025-8714) writes "\restrict <random key>" and
+    # "\unrestrict <key>" with a new key on every dump, so raw dumps of the same
+    # schema never hash equal (run 7: FAIL). Drop those two lines and diff.
+    dump() { docker exec fddp-postgres pg_dump -U fddp_dev -d fddp -s | grep -Ev '^[\\](un)?restrict ' > "$1"; }
+    D=$(mktemp -d); dump "$D/before.sql"
     out=$(cd "$R" && bash packages/db-schema/migrate.sh)
     echo "$out" | tail -1
     echo "$out" | grep -q "Migrations complete: 0 applied, $NMIG already up to date." || { echo "re-run applied something"; exit 1; }
-    after=$(docker exec fddp-postgres pg_dump -U fddp_dev -d fddp -s | sha256sum)
-    want "$after" "$before" ;;
+    dump "$D/after.sql"
+    [ -s "$D/before.sql" ] || { echo "empty schema dump"; exit 1; }
+    diff -u "$D/before.sql" "$D/after.sql" || { echo "schema changed by the re-run"; exit 1; }
+    echo "schema identical before and after the re-run ($(wc -l < "$D/before.sql") lines)" ;;
   db-11-tables)
     for t in $TABLES; do want "$(q "SELECT to_regclass('public.$t') IS NOT NULL")" t; done ;;
   db-tenant-id-columns)
@@ -61,6 +67,53 @@ case "$ID" in
     q "BEGIN; INSERT INTO tenants (name,tier,region,status) VALUES ('s','free','eu','suspended'); ROLLBACK" >/dev/null ;;
   db-tenant-retention)
     want "$(q "SELECT data_type||'|'||is_nullable||'|'||column_default FROM information_schema.columns WHERE table_name='tenants' AND column_name='retention_policy'")" "jsonb|NO|'{}'::jsonb" ;;
+  # ---- r8: migration 0022 ----
+  db-0022-stats-columns)
+    want "$(q "SELECT string_agg(column_name||':'||data_type||':'||is_nullable||':'||coalesce(column_default,'-'), ',' ORDER BY column_name) FROM information_schema.columns WHERE table_name='baselines' AND column_name LIKE 'stats_%'")" \
+      "stats_error:text:YES:-,stats_skipped:jsonb:YES:-,stats_status:text:NO:'pending'::text"
+    T=$(q "SELECT gen_random_uuid()"); M=$(q "SELECT gen_random_uuid()"); V=$(q "SELECT gen_random_uuid()"); B=$(q "SELECT gen_random_uuid()")
+    cleanup() { q "DELETE FROM baselines WHERE tenant_id='$T'; DELETE FROM model_versions WHERE tenant_id='$T'; DELETE FROM models WHERE tenant_id='$T'; DELETE FROM tenants WHERE id='$T'" >/dev/null; }
+    trap cleanup EXIT
+    q "INSERT INTO tenants (id,name,tier,region) VALUES ('$T','r8-stats','free','eu');
+       INSERT INTO models (id,tenant_id,name) VALUES ('$M','$T','m');
+       INSERT INTO model_versions (id,model_id,tenant_id,version_label,feature_schema,status) VALUES ('$V','$M','$T','v1','{\"x\":\"number\"}','active');
+       INSERT INTO baselines (id,model_version_id,tenant_id,type,reference_pointer) VALUES ('$B','$V','$T','static','s3://b/k')" >/dev/null
+    want "$(q "SELECT stats_status FROM baselines WHERE id='$B'")" pending
+    for bad in "stats_status='ready'" "stats_status='failed'" "stats_status='done'" "stats_error='x'" "stats_skipped='[1]'"; do
+      if q "UPDATE baselines SET $bad WHERE id='$B'" >/dev/null 2>&1; then echo "accepted: $bad"; exit 1; fi
+    done
+    # The trigger: writing statistics to a pending row makes it ready.
+    q "UPDATE baselines SET computed_stats='{\"format_version\":1,\"features\":{}}' WHERE id='$B'" >/dev/null
+    want "$(q "SELECT stats_status FROM baselines WHERE id='$B'")" ready ;;
+  db-0022-retention-format)
+    T=$(q "SELECT gen_random_uuid()")
+    cleanup() { q "DELETE FROM tenants WHERE id='$T'" >/dev/null; }
+    trap cleanup EXIT
+    q "INSERT INTO tenants (id,name,tier,region) VALUES ('$T','r8-ret','free','eu')" >/dev/null
+    for good in '{}' '{"version": 1, "raw_archive_days": 1}' '{"version": 1, "raw_archive_days": 36500}'; do
+      q "UPDATE tenants SET retention_policy='$good' WHERE id='$T'" >/dev/null || { echo "rejected: $good"; exit 1; }
+    done
+    for bad in '{"raw_archive_days": 30}' '{"version": 1}' '{"version": 2, "raw_archive_days": 30}' '{"version": 1, "raw_archive_days": 0}' \
+               '{"version": 1, "raw_archive_days": 36501}' '{"version": 1, "raw_archive_days": 30.5}' '{"version": 1, "raw_archive_days": "30"}' \
+               '{"version": 1, "raw_archive_days": 30, "x": 1}' '[]' '"30"'; do
+      if q "UPDATE tenants SET retention_policy='$bad' WHERE id='$T'" >/dev/null 2>&1; then echo "accepted: $bad"; exit 1; fi
+    done ;;
+  db-0022-roles)
+    for r in fddp_baseline_stats fddp_archive_retention; do
+      want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$r'")" t
+    done
+    want "$(q "SELECT has_function_privilege('fddp_baseline_stats','list_baselines_pending_stats(integer)','EXECUTE')")" t
+    want "$(q "SELECT has_function_privilege('fddp_archive_retention','list_retention_policies()','EXECUTE')")" t
+    for r in fddp_app fddp_archive_retention; do
+      want "$(q "SELECT has_function_privilege('$r','list_baselines_pending_stats(integer)','EXECUTE')")" f
+    done
+    for r in fddp_app fddp_baseline_stats; do
+      want "$(q "SELECT has_function_privilege('$r','list_retention_policies()','EXECUTE')")" f
+    done
+    want "$(q "SELECT has_table_privilege('fddp_archive_retention','tenants','SELECT') OR has_table_privilege('fddp_archive_retention','baselines','SELECT')")" f
+    want "$(q "SELECT has_table_privilege('fddp_baseline_stats','baselines','INSERT') OR has_table_privilege('fddp_baseline_stats','baselines','DELETE') OR has_table_privilege('fddp_baseline_stats','tenants','SELECT')")" f
+    want "$(q "SELECT has_column_privilege('fddp_baseline_stats','baselines','computed_stats','UPDATE') AND NOT has_column_privilege('fddp_baseline_stats','baselines','reference_pointer','UPDATE') AND NOT has_column_privilege('fddp_baseline_stats','baselines','tenant_id','UPDATE')")" t
+    want "$(q "SELECT count(*) FROM pg_proc WHERE proname IN ('list_baselines_pending_stats','list_retention_policies') AND prosecdef")" 2 ;;
   ts-migrate)
     (cd "$R" && TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_USER=fddp_dev TIMESCALE_PASSWORD=fddp_dev_local_only TIMESCALE_DB=fddp_metrics bash packages/db-schema/timeseries/migrate.sh)
     want "$(PGPORT=5433 PGDATABASE=fddp_metrics q "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name='drift_metrics'")" 1 ;;
