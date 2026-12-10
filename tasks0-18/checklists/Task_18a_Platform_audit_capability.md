@@ -1,6 +1,6 @@
 # Platform Audit Capability (between Tasks 17 and 18), original criteria AUD-01…AUD-36
 
-Source: `Downloads\audit-capability-prompt.md` §11. Criterion IDs are the originals. Real-infrastructure scenarios S1–S7 come from the audit kit (`audit-real-infra-verification-kit`). **They have never run on real infrastructure** (only a dry run against substitutes), so the CI job runs them as `audit-kit-S1`…`S7`. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Source: `Downloads\audit-capability-prompt.md` §11. Criterion IDs are the originals. Real-infrastructure scenarios S1–S7 come from the audit kit (`audit-real-infra-verification-kit`). The CI job runs them as `audit-kit-S1`…`S7` (AE-79) on real Kafka and MinIO; they have passed 23/0 in runs #7–#10 (before that, only a dry run against substitutes existed). **AE-79 is a completion gate** for the audit capability (owner, 2026-12-10, review pack R-75): a FAIL blocks acceptance of the capability and its AUD rows; it stays separate from Task 20's NS-86. Owner decision: ACCEPT / REJECT / CHANGE: ______
 
 "**Proposed SUPERSEDED**" has the same meaning as in the Task 18 checklist.
 
@@ -24,7 +24,7 @@ Source: `Downloads\audit-capability-prompt.md` §11. Criterion IDs are the origi
 | AUD-16 | The sink stores one complete row per event, under the event's tenant | `go:apps/audit-service:TestSink_StoresRecordAndAttributesActor` | PG KF | §11 |
 | AUD-17 | The sink is idempotent (3 deliveries → 1 row) | `go:apps/audit-service:TestSink_Idempotent`; `job:audit-kit-S6` | PG KF | §11 |
 | AUD-18 | The sink commits offsets only after the DB commit (kit S8 is unit-only) | `go:apps/audit-service:TestSink_OffsetsAfterCommit` | PG KF | §11 |
-| AUD-19 | Malformed events: no row, offset advances, sanitized log. **Changed by migration 0018**: such events are now written to `audit_sink_quarantine` (durably, before the offset commit) instead of only being skipped. Migration 0018 is **not approved for deployment**; you decide both | `go:apps/audit-service:TestSink_MalformedEventsQuarantined`; `go:apps/audit-service:TestSink_QuarantineDurableBeforeOffsetCommit`; `go:apps/audit-service:TestDecodeAuditEvent_Malformed`; `go:packages/audit:TestIntegration_QuarantinePrivileges`; `review` | PG KF | §11, 0018 |
+| AUD-19 | Malformed events: no row, offset advances, sanitized log. **Changed by migration 0018**: such events are now written to `audit_sink_quarantine` (durably, before the offset commit) instead of only being skipped. Owner decisions 2026-12-10: the changed behaviour accepted (R-23) and 0018 approved for deployment (R-08) | `go:apps/audit-service:TestSink_MalformedEventsQuarantined`; `go:apps/audit-service:TestSink_QuarantineDurableBeforeOffsetCommit`; `go:apps/audit-service:TestDecodeAuditEvent_Malformed`; `go:packages/audit:TestIntegration_QuarantinePrivileges`; `review` | PG KF | §11, 0018 |
 | AUD-20 | The stored object's SHA-256 equals the row and the object metadata | `go:apps/audit-service:TestRelay_PublishesEvent` | PG KF S3 | §11 |
 | AUD-21 | The relay refuses to overwrite a different existing object and does not mark it published | `go:apps/audit-service:TestRelay_RefusesToOverwriteDifferentObject` | PG KF S3 | §11 |
 | AUD-22 | Tenant B can't read A's audit pointers | `go:apps/audit-service:TestSink_TenantIsolation` | PG | §11 |

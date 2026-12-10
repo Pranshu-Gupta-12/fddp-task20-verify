@@ -1,6 +1,6 @@
 # Task 7: RBAC model (EDD §23)
 
-Rebuilt from `packages/rbac-policy/README.md`, `policy.yaml` and `validate_policy.py`. The Go evaluator `policy.go` is Task 11. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Rebuilt from `packages/rbac-policy/README.md`, `policy.yaml` and `validate_policy.py`. The Go evaluator `policy.go` is Task 11. Owner decision: ACCEPT (2026-12-10, review pack R-64)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|

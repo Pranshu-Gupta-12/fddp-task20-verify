@@ -1,6 +1,6 @@
 # Task 12: Ingestion Service (`POST /v1/predictions`)
 
-Rebuilt from `apps/ingestion-service/README.md` and its tests. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Rebuilt from `apps/ingestion-service/README.md` and its tests. Owner decision: ACCEPT (2026-12-10, review pack R-69)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|

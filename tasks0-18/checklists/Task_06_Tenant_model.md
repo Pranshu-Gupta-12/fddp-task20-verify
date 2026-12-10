@@ -1,6 +1,6 @@
 # Task 6: Tenant model (lifecycle and settings)
 
-Rebuilt from `packages/db-schema/README.md` ("Tenant lifecycle & configuration") and migration `0014`. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Rebuilt from `packages/db-schema/README.md` ("Tenant lifecycle & configuration") and migration `0014`. Owner decision: ACCEPT (2026-12-10, review pack R-63)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|

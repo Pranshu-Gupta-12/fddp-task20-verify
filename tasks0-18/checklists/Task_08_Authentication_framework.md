@@ -1,6 +1,6 @@
 # Task 8: Authentication framework (EDD §22, §28)
 
-Rebuilt from `packages/auth-middleware/README.md` (files tagged Task 8: principal.go, authenticator.go, middleware.go, context.go) and `middleware_test.go`. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Rebuilt from `packages/auth-middleware/README.md` (files tagged Task 8: principal.go, authenticator.go, middleware.go, context.go) and `middleware_test.go`. Owner decision: ACCEPT (2026-12-10, review pack R-65)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|

@@ -1,6 +1,6 @@
 # Task 15: Drift engine library (Python, EDD §20)
 
-Rebuilt from `packages/drift-engine/README.md` and `tests/`. Pure unit tests; no services needed. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Rebuilt from `packages/drift-engine/README.md` and `tests/`. Pure unit tests; no services needed. Owner decision: ACCEPT (2026-12-10, review pack R-72)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|

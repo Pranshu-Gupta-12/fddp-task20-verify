@@ -1,6 +1,6 @@
 # Task 9: API-key authentication (EDD §22)
 
-Rebuilt from `packages/auth-middleware/README.md` ("Task 9"), migration `0015_add_api_key_lookup_function.sql` and the `apikey_*_test.go` files. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Rebuilt from `packages/auth-middleware/README.md` ("Task 9"), migration `0015_add_api_key_lookup_function.sql` and the `apikey_*_test.go` files. Owner decision: ACCEPT (2026-12-10, review pack R-66)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|

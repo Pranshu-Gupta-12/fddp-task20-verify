@@ -1,6 +1,6 @@
 # Task 14: Baseline Service (static baselines)
 
-Rebuilt from `apps/baseline-service/README.md` and its tests. The audit tests in this service belong to the Platform Audit Capability. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Rebuilt from `apps/baseline-service/README.md` and its tests. The audit tests in this service belong to the Platform Audit Capability. Owner decision: ACCEPT (2026-12-10, review pack R-71)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|

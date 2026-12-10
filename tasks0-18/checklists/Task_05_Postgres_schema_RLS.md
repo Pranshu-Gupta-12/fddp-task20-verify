@@ -1,7 +1,7 @@
 # Task 5: PostgreSQL schema, migrations and Row-Level Security (EDD §15.2, §28)
 
 Rebuilt from `packages/db-schema/README.md`, `migrate.sh` and migrations `0001`–`0013`.
-The `db-*` steps are SQL checks the CI job runs against a fresh Postgres 16. Owner decision: ACCEPT / REJECT / CHANGE: ______
+The `db-*` steps are SQL checks the CI job runs against a fresh Postgres 16. Owner decision: ACCEPT (2026-12-10, review pack R-62)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|

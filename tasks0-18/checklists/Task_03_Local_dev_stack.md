@@ -1,6 +1,6 @@
 # Task 3: Local development stack
 
-Rebuilt from `tools/local-dev-stack/README.md`, `docker-compose.yml` and `Makefile`. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Rebuilt from `tools/local-dev-stack/README.md`, `docker-compose.yml` and `Makefile`. Owner decision: ACCEPT (2026-12-10, review pack R-60)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|

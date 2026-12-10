@@ -1,6 +1,6 @@
 # Task 10: OIDC authentication (EDD §22)
 
-Rebuilt from `packages/auth-middleware/README.md` ("Task 10") and `oidc_authenticator_test.go`. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Rebuilt from `packages/auth-middleware/README.md` ("Task 10") and `oidc_authenticator_test.go`. Owner decision: ACCEPT (2026-12-10, review pack R-67)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|

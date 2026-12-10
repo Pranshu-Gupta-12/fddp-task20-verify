@@ -1,6 +1,6 @@
 # Task 11: Model Registry Service and the in-process RBAC evaluator
 
-Rebuilt from `apps/model-registry-service/README.md`, `packages/rbac-policy/README.md` ("What Task 11 added"), and the tests in both. The audit tests in this service belong to the Platform Audit Capability (AUD-xx), not here. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Rebuilt from `apps/model-registry-service/README.md`, `packages/rbac-policy/README.md` ("What Task 11 added"), and the tests in both. The audit tests in this service belong to the Platform Audit Capability (AUD-xx), not here. Owner decision: ACCEPT (2026-12-10, review pack R-68)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|

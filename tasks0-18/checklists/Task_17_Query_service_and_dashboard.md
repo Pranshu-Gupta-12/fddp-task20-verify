@@ -1,10 +1,10 @@
 # Task 17: Query Service and minimal dashboard (ADR-0004)
 
-Rebuilt from `apps/query-service/README.md`, `apps/web-dashboard/README.md`, ADR-0004 and the tests. The tests cite the original Task 17 IDs **Q-1…Q-16** (query service) and **W-1…W-20** (dashboard). Their definitions are not on disk, so each row below names the IDs its tests cite. Owner decision: ACCEPT / REJECT / CHANGE: ______
+Rebuilt from `apps/query-service/README.md`, `apps/web-dashboard/README.md`, ADR-0004 and the tests. The tests cite the original Task 17 IDs **Q-1…Q-16** (query service) and **W-1…W-20** (dashboard). Their definitions are not on disk, so each row below names the IDs its tests cite. Owner decision: ACCEPT (2026-12-10, review pack R-74)
 
 | ID | Requirement | Check | Needs | Source |
 |---|---|---|---|---|
-| T17-01 | ADR-0004 is accepted. **It is still "Proposed"** | `review` | — | ADR-0004 |
+| T17-01 | ADR-0004 is accepted (Accepted by the owner on 2026-12-10, after run #9; previously "Proposed") | `review` | — | ADR-0004 |
 | T17-02 | `GET …/versions/{version_id}/drift` returns one series per (feature, metric, computed_by); timestamps in UTC; the window is the half-open `[now − window, now)` (Q-1, Q-2, Q-4, Q-10, Q-11, Q-12, Q-16) | `go:apps/query-service:TestIntegration_QueryCorrectness`; `go:apps/query-service:TestParseWindow_Grammar`; `go:apps/query-service:TestDrift_TimeRange` | TS PG | ADR-0004 "API surface" |
 | T17-03 | Stream and batch rows stay separate series (Q-3) | `go:apps/query-service:TestDrift_StreamAndBatchAreSeparateSeries` | — | ADR-0004 |
 | T17-04 | Ordering is bytewise (`COLLATE "C"`), even under a non-C database collation (Q-5, Q-6) | `go:apps/query-service:TestIntegration_Ordering`; `go:apps/query-service:TestIntegration_OrderingUnderNonCCollation` | TS | ADR-0004 |
@@ -18,5 +18,5 @@ Rebuilt from `apps/query-service/README.md`, `apps/web-dashboard/README.md`, ADR
 | T17-12 | Dashboard: generate, typecheck, test and build pass; the generated client equals the committed one (W-17) | `job:web-dashboard`; `ts:apps/web-dashboard:src/test/generated-sync.test.ts::*` | — | web-dashboard README "Checks" |
 | T17-13 | Dashboard behaviour: form builds the request through the generated client, 24h default, 1h/24h/7d presets, loading and empty states, stream and batch drawn separately, single-point and constant series drawn correctly (W-1…W-7, W-9, W-19, W-20) | `ts:apps/web-dashboard:src/App.test.tsx::*`; `ts:apps/web-dashboard:src/lib/query.test.ts::*`; `ts:apps/web-dashboard:src/lib/series.test.ts::*` | — | web-dashboard README |
 | T17-14 | Dashboard security: hostile names and error payloads render as text only; no HTML-injection APIs; only the generated SDK makes HTTP calls; one Bearer credential to `/v1` on the page origin; the token lives in memory only (never stored, put in the URL or logged); no token input behind the gateway (W-8…W-12, W-14…W-16) | `ts:apps/web-dashboard:src/test/source-guards.test.ts::*`; `ts:apps/web-dashboard:src/api/client.test.ts::*`; `ts:apps/web-dashboard:src/App.test.tsx::*` | — | web-dashboard README "Authentication" |
-| T17-15 | The open security limits recorded in ADR-0004 (database-credential threat, direct-chunk read and write exposure) and the ADR-0005 draft are accepted or scheduled | `review` | — | ADR-0004 "Security limitations", ADR-0005 |
+| T17-15 | The open security limits recorded in ADR-0004 (database-credential threat, direct-chunk read and write exposure) and ADR-0005 are accepted or scheduled (owner, 2026-12-10: scheduled as its own security task after Tasks 0–20; ADR-0005 accepted as future work) | `review` | — | ADR-0004 "Security limitations", ADR-0005 |
 | T17-16 | Q-9 (a–d) appears only in test comments, and W-13 and W-18 appear in no test at all; the owner confirms what they required and whether they are covered | `review` | — | test files |
