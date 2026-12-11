@@ -310,15 +310,16 @@ if [ "$RUN" = run-a ]; then
     step 6-audit-kit SKIPPED "AE-79 not requested (optional; never part of NS-86)"
   fi
 else
-  # ---- 5 NS kit: NS-81 to NS-85, S-1 to S-6 ----------------------------------
+  # ---- 5 NS kit: NS-81 to NS-85, S-1 to S-6; r13: Task 21 SP-35 to SP-38 ------
   mkdir -p "$OUT/notification-kit" "$PRIV/ns"
-  log "running verify-notification-real-infra.sh (NS-81 to NS-85) against kafka:9092, postgres:5432, mailpit:1025"
+  log "running verify-notification-real-infra.sh (NS-81 to NS-85; Task 21 SP-35 to SP-38) against kafka:9092, postgres:5432, mailpit:1025"
   REPO="$REPO" WORK="$OUT/notification-kit" PRIV="$PRIV/ns" BUILD_DIR="$BUILD" MAILPIT_TLS_DIR="$MAILPIT_TLS_DIR" AEKIT_DIR="$AKIT" \
   MODE_LABEL="$MODE" POSTGRES_HOST=$PG_HOST POSTGRES_PORT=$PG_PORT POSTGRES_ADMIN_USER=$ADMIN_USER \
   POSTGRES_ADMIN_PASSWORD="$FDDP_NS20_PG_ADMIN_PASSWORD" APP_PASSWORD="$FDDP_NS20_APP_PASSWORD" \
   ALERT_RELAY_PASSWORD="$FDDP_NS20_ALERT_RELAY_PASSWORD" NOTIFICATION_RELAY_PASSWORD="$FDDP_NS20_NOTIFICATION_RELAY_PASSWORD" \
   KAFKA_BOOTSTRAP_SERVERS=$KAFKA MAILPIT_HOST=$MP_HOST MAILPIT_SMTP_PORT=1025 MAILPIT_API="http://$MP_HOST:8025" \
   KAFKA_STOP_CMD="$RUNNER/service-control.sh stop kafka" KAFKA_START_CMD="$RUNNER/service-control.sh start kafka" \
+  VERSIONS_FILE="$IN/versions.txt" \
     bash "$NKIT/verify-notification-real-infra.sh" 2>&1 | tee "$OUT/notification-kit/console.log"
   KIT_RC=${PIPESTATUS[0]}
   step 5-ns-kit "exit=$KIT_RC" "results: notification-kit/results.txt"

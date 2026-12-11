@@ -84,6 +84,7 @@ def excused(rel: str, line: bytes, suspicious: re.Pattern) -> bool:
 
 
 def main() -> int:
+    sys.dont_write_bytecode = True  # importing the package sanitizer must not leave __pycache__ in the package
     out, upload, repo = sys.argv[1], sys.argv[2], sys.argv[3]
     harness = os.path.dirname(os.path.abspath(__file__))
     sanitizer = os.path.join(harness, "..", "FDDP_Task20_Real_Infra_Run_Package", "runner", "sanitize.py")

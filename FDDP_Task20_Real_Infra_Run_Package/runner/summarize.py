@@ -26,6 +26,12 @@ combined SUMMARY (summary.md / summary.json):
   * NS-86 = PASS iff NS-81..NS-85 are all PASS and AE-55 is PASS. Any FAIL
     makes NS-86 FAIL; anything else leaves it NOT RUN, with the reason.
   * S-1..S-6 are supplementary and never part of any PASS.
+  * r13, Task 21 Tier R (reported separately; never part of NS-86 or the exit
+    code): SP-35..SP-37 copied verbatim with their sub-checks, under the same
+    conditions as NS-81..NS-85. SP-38 = PASS iff SP-35..SP-37 are PASS, NS-86
+    is PASS and the kit's isolation checks (SP-38i: 38.1..38.4) are PASS; any
+    FAIL makes it FAIL; anything else leaves it NOT RUN. A PASS of SP-38 is
+    never Slack or PagerDuty verification (contract receivers only).
   Exit code: 0 = NS-86 PASS, 1 = NS-86 FAIL, 2 = NS-86 NOT RUN.
 """
 
@@ -36,7 +42,7 @@ import sys
 from datetime import datetime, timezone
 
 TASK20_CHECKPOINT = ("feature-drift-platform-task20-a2-applied-pending-verification.zip",
-                     "5e262417593211ee514317fc117a2d6a9938409ef1bd4d960e5778563409b5bf")
+                     "79bf2821039558fe44a3f98318a358da830326bbf4a5ffd9da612a629e12857a")
 TASK19_CHECKPOINT = ("feature-drift-platform-task19-implemented-pending-verification.zip",
                      "480a9e66cd550f94e950d74d79b52239e28b3f760f03d0db897f101396e54b19")
 
@@ -59,15 +65,23 @@ DEFS = {
     "S-1": "Tenant boundary on the real path", "S-2": "TLS control: unknown CA refused",
     "S-3": "Egress control: no override -> loopback refused", "S-4": "Transient retry on the real broker",
     "S-5": "Audit rows carry no URL, recipient, secret or code", "S-6": "Log scan: no sensitive value in any service log",
+    "SP-35": "Task 21: a real alert reaches one verified Slack and one PagerDuty channel through real Kafka; 1 delivery each, §8.2 content, 0 sentinels, lags 0",
+    "SP-36": "Task 21: crash re-send keeps the dedup_key; 429 with Retry-After then 2xx -> delivery on attempt 2; 0 quarantined",
+    "SP-37": "Task 21: broker outage while dispatching -> full drain; 0 failed_permanent, 0 dead_lettered",
+    "SP-38i": "Task 21: kit isolation checks (internal network, FDDP_ENVIRONMENT=test, 0 non-loopback connections, no credential in logs)",
+    "SP-38": "Task 21 Tier R gate: SP-35 to SP-37 PASS, NS-86 PASS, isolation checks PASS (never provider verification)",
 }
 AE_LINE = re.compile(r"^(AE-6[5-8]) (PASS|FAIL|NOT RUN) — (.*)$")
-NS_LINE = re.compile(r"^(NS-8[1-5]|S-[1-6]) (PASS|FAIL|NOT RUN) — (.*)$")
-SUB_LINE = re.compile(r"^  (8[1-5]\.[0-9]) (PASS|FAIL|NOT RUN) — (.*)$")
+NS_LINE = re.compile(r"^(NS-8[1-5]|S-[1-6]|SP-3[5-7]|SP-38i) (PASS|FAIL|NOT RUN) — (.*)$")
+SUB_LINE = re.compile(r"^  (8[1-5]\.[0-9]|3[5-8]\.[0-9]) (PASS|FAIL|NOT RUN) — (.*)$")
+T21 = ["SP-35", "SP-36", "SP-37", "SP-38i"]
 # Sub-checks every criterion needs (proposal §3.2). A criterion is PASS only
 # if the kit says PASS AND every one of its sub-checks is present and PASS.
 REQUIRED_SUBS = {"NS-81": [f"81.{i}" for i in range(1, 8)], "NS-82": [f"82.{i}" for i in range(1, 5)],
                  "NS-83": [f"83.{i}" for i in range(1, 5)], "NS-84": [f"84.{i}" for i in range(1, 5)],
-                 "NS-85": [f"85.{i}" for i in range(1, 5)]}
+                 "NS-85": [f"85.{i}" for i in range(1, 5)],
+                 "SP-35": [f"35.{i}" for i in range(1, 5)], "SP-36": [f"36.{i}" for i in range(1, 4)],
+                 "SP-37": [f"37.{i}" for i in range(1, 4)], "SP-38i": [f"38.{i}" for i in range(1, 5)]}
 
 
 def read(path):
@@ -240,7 +254,7 @@ def run_b(out, ns_rc, run_a_dir):
         flags.append("checkpoint tree check: " + st.get("7-tree", "missing"))
     if st.get("8-sanitize") != "OK":
         flags.append("sanitization: " + st.get("8-sanitize", "missing"))
-    for g in NS + SUPP:
+    for g in NS + SUPP + T21:
         if g not in res:
             why = "the kit did not run" if ns_rc == -1 else f"no result line (kit exit code {ns_rc}; see notification-kit/console.log)"
             res[g] = {"status": "NOT RUN", "evidence": why}
@@ -257,9 +271,16 @@ def run_b(out, ns_rc, run_a_dir):
         res["NS-86"] = {"status": "FAIL", "evidence": "failed: " + ", ".join([g for g in NS if res[g]["status"] == "FAIL"] + (["AE-55"] if ae55["status"] == "FAIL" else []))}
     else:
         res["NS-86"] = {"status": "NOT RUN", "evidence": ", ".join(f"{g} {res[g]['status']}" for g in NS + ["AE-55"] if res[g]["status"] != "PASS")}
+    t21 = [res[g]["status"] for g in T21]
+    if all(x == "PASS" for x in t21) and res["NS-86"]["status"] == "PASS":
+        res["SP-38"] = {"status": "PASS", "evidence": "SP-35, SP-36, SP-37 and the isolation checks (SP-38i) PASS in this run; NS-86 PASS in this run. Contract receivers only: not Slack or PagerDuty verification"}
+    elif "FAIL" in t21 or res["NS-86"]["status"] == "FAIL":
+        res["SP-38"] = {"status": "FAIL", "evidence": "failed: " + ", ".join([g for g in T21 if res[g]["status"] == "FAIL"] + (["NS-86"] if res["NS-86"]["status"] == "FAIL" else []))}
+    else:
+        res["SP-38"] = {"status": "NOT RUN", "evidence": ", ".join(f"{g} {res[g]['status']}" for g in T21 + ["NS-86"] if res[g]["status"] != "PASS")}
     complete = res["NS-86"]["status"] == "PASS"
     overall = ("NS-86 PASS: Task 20 may be recorded as externally verified once the owner has reviewed this sanitized evidence. "
-               "Migrations 0018-0020 still need separate deployment approval.") if complete else \
+               "Migration deployment approvals: see the db-schema README's Deployment approval table.") if complete else \
         "Task 20 remains implemented; pending external verification."
     sl = read(os.path.join(out, "steps.tsv")).strip().splitlines()
     summary = {"package": "FDDP_Task20_Real_Infra_Run_Package", "run": "run-b", "generated_utc": now(), "overall": overall,
@@ -278,6 +299,12 @@ def run_b(out, ns_rc, run_a_dir):
     md += ["", "## Supplementary (never part of any PASS) and optional", "", "| Item | Status | Definition | Evidence |", "|---|---|---|---|"]
     for g in SUPP + ["AE-79"]:
         md.append(f"| {g} | {res[g]['status']} | {DEFS[g]} | {cell(res[g]['evidence'])} |")
+    md += ["", "## Task 21 Tier R (r13; reported separately; never part of NS-86 or the exit code)", "",
+           ("Contract receivers on the runner's loopback emulate FDDP's reading of the provider documentation (ADR-0011); "
+            "nothing here is Slack or PagerDuty verification (SP-X stays BLOCKED)."), "",
+           "| Criterion | Status | Definition | Evidence |", "|---|---|---|---|"]
+    for g in ["SP-38"] + T21:
+        md.append(f"| {g} | **{res[g]['status']}** | {DEFS[g]} | {cell(res[g]['evidence'])} |")
     md += [""]
     if flags:
         md += ["## Flags", ""] + [f"- {f}" for f in flags] + [""]
@@ -285,7 +312,7 @@ def run_b(out, ns_rc, run_a_dir):
            "## Sanitization", "", "```text", *read(os.path.join(out, "sanitize-report.txt")).strip().splitlines(), "```", ""]
     with open(os.path.join(out, "summary.md"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(md))
-    for g in ["NS-86"] + NS + ["AE-55", "AE-79"] + SUPP:
+    for g in ["NS-86"] + NS + ["AE-55", "AE-79"] + SUPP + ["SP-38"] + T21:
         print(f"{g}: {res[g]['status']}")
     print("Overall: " + overall)
     s = res["NS-86"]["status"]

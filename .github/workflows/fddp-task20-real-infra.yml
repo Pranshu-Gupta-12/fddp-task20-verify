@@ -108,8 +108,11 @@ jobs:
           set -uo pipefail
           kit=$(find "$RUNNER_TEMP/task20-results" -path '*audit-kit/results.txt' 2>/dev/null | head -1 || true)
           echo "audit-kit results: ${kit:-none}"
+          # r13: Task 21 Tier R (SP-35 to SP-38) results from the Run B summary.
+          runb=$(find "$RUNNER_TEMP/task20-results" -path '*run-b/container-out/summary.json' 2>/dev/null | head -1 || true)
+          echo "Run B summary: ${runb:-none}"
           export PATH="$OUT/work/venv/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
-          python3 -I tasks0-18/checker.py tasks0-18/checklists "$REPO" "$OUT" "$kit"
+          python3 -I tasks0-18/checker.py tasks0-18/checklists "$REPO" "$OUT" "$kit" "$runb"
       - name: Stop anything left running (always)
         if: always()
         run: |

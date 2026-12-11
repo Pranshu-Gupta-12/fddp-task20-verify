@@ -1,4 +1,4 @@
-# notification-real-infra-verification-kit (Task 20, NS-81 to NS-85)
+# notification-real-infra-verification-kit (Task 20, NS-81 to NS-85; Task 21, SP-35 to SP-38)
 
 This kit is Run B of `FDDP_Task20_Real_Infra_Run_Package`. It implements
 §3.2 and §3.3 of `Task_20_External_Verification_Kit_Proposal.md`, which the
@@ -46,7 +46,7 @@ ever relaxed.
 
 The order and the PASS criteria are exactly §3.2:
 
-1. **B0 setup:** build; fresh topics; scratch database `nt_realinfra_<epoch>` with all migrations 0001–0020 via `migrate.sh`; PKI; Mailpit probe; issuer; receivers; API.
+1. **B0 setup:** build; fresh topics; scratch database `nt_realinfra_<epoch>` with every migration in the checkpoint via `migrate.sh` (0001–0023 in r13); PKI; Mailpit probe; issuer; receivers; API.
 2. NS-84.
 3. NS-85.
 4. NS-81.
@@ -54,12 +54,49 @@ The order and the PASS criteria are exactly §3.2:
 6. NS-83.
 7. S-1 to S-6.
 8. NS-84.4, which depends on S-2.
+9. r13: Task 21 Tier R, SP-35 to SP-38 (below).
 
 If B0 fails, every NS sub-check is **NOT RUN**.
 
 A criterion is **PASS** only if every one of its sub-checks passes (84.1–84.4, 85.1–85.4, 81.1–81.7, 82.1–82.4, 83.1–83.4). If any sub-check FAILs, the criterion is FAIL. Otherwise any sub-check that is NOT RUN makes the criterion NOT RUN.
 
-S-1 to S-6 are reported only and never count towards a PASS. The kit writes `results.txt`. `runner/summarize.py` turns it into the summary. Results count only in REAL INFRASTRUCTURE mode, which requires that the service names resolve to this project's containers.
+S-1 to S-6 are reported only and never count towards a PASS.
+
+**Task 21 Tier R (r13, owner decision D5, 2026-12-11).** After every Task 20
+check, on its own tenant D (so no NS or S count changes), the kit:
+
+- replaces the long-running processes with `t21-*` instances started with
+  `FDDP_ENVIRONMENT=test` (the worker also gets a loopback
+  `PAGERDUTY_EVENTS_URL`) and starts `nskit provider-receiver` on
+  127.0.0.1:18446 (a TLS **contract receiver** for Slack and PagerDuty: it
+  emulates FDDP's reading of the provider documentation, ADR-0011, and is
+  never the provider) and `nskit conn-watch`;
+- **SP-35:** creates and verifies one Slack channel (`send_test_message`: one
+  fixed test message) and one PagerDuty channel (administrative
+  confirmation: nothing sent); one real alert (sentinel values in every other
+  alert and rule field) gives exactly one Slack and one PagerDuty dispatch,
+  each delivered with exactly one request whose body equals the §8.2
+  templates (re-implemented in `provider.go`, not taken from the shipped
+  code), with 0 sentinels and no link; lags 0;
+- **SP-36:** SIGKILLs the worker while a PagerDuty request is in flight: the
+  re-send carries the identical `dedup_key`; then a 429 with `Retry-After: 3`
+  followed by 2xx gives delivery on attempt 2 for both types; 0 quarantined;
+- **SP-37:** stops the real broker while Slack/PagerDuty dispatches are due
+  (the NS-83 procedure: rows held back until the outage is confirmed); after
+  recovery everything drains, 0 `failed_permanent`, 0 `dead_lettered`;
+- **SP-38 isolation (SP-38i: 38.1–38.4):** internal network (launcher
+  `versions.txt`), `FDDP_ENVIRONMENT=test` for every process of the phase,
+  0 connections to anything but loopback and the stack's containers
+  (conn-watch), no Task 21 credential in any service log.
+
+`runner/summarize.py` computes the SP-38 gate (SP-35 to SP-37 PASS, NS-86
+PASS, SP-38i PASS). Task 21 results never change NS-86 or the exit code. The
+Slack URL, its path, the routing key and tenant D's token are per-run values
+in tmpfs, redacted from the evidence by the runner. Nothing here contacts
+Slack or PagerDuty, and SP-38 is never provider verification (SP-X stays
+BLOCKED, owner decision D6).
+
+The kit writes `results.txt`. `runner/summarize.py` turns it into the summary. Results count only in REAL INFRASTRUCTURE mode, which requires that the service names resolve to this project's containers.
 
 ## Procedure readings and adaptations
 

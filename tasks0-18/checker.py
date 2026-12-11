@@ -1,9 +1,11 @@
-"""checker.py <checklists-dir> <repo-dir> <out-dir> [<audit-kit results.txt>]
+"""checker.py <checklists-dir> <repo-dir> <out-dir> [<audit-kit results.txt>] [<Run B summary.json>]
 
 Turns the checklist rows into results, using what run-acceptance.sh recorded in
 <out-dir> (steps.tsv, go/*.json, py/junit.xml, ts/vitest.json). `cmd:` checks are
 run here, from the repo root. `job:audit-kit-Sn` comes from the audit kit's
-results.txt (AE-79) when given; otherwise it is NOT RUN.
+results.txt (AE-79) when given; otherwise it is NOT RUN. r13: `job:tier-r-SP-3x`
+(Task 21 Tier R, SP-35 to SP-38) comes from the Task 20 job's Run B summary.json
+when given; otherwise it is NOT RUN.
 
 Per check: PASS / FAIL / NOT RUN. Per row: FAIL if any check failed, else NOT RUN
 if any did not run, else PASS; rows with a `review` check also need the owner
@@ -21,6 +23,7 @@ from collections import defaultdict
 
 cdir, repo, out = sys.argv[1], os.path.abspath(sys.argv[2]), sys.argv[3]
 kit = sys.argv[4] if len(sys.argv) > 4 and os.path.isfile(sys.argv[4]) else None
+runb = sys.argv[5] if len(sys.argv) > 5 and os.path.isfile(sys.argv[5]) else None
 
 # ---- recorded evidence ----
 steps = {}
@@ -71,6 +74,14 @@ if kit:
         m = re.match(r'^(PASS|FAIL|NOT COVERED|NOT RUN)\s+(S\d)\b', line)
         if m:
             kitres[m.group(2)].append(m.group(1))
+
+tier_r = {}  # r13: SP-35..SP-38 -> {status, evidence} from the Run B summary
+if runb:
+    try:
+        with open(runb, encoding='utf-8') as fh:
+            tier_r = {k: v for k, v in json.load(fh).get('results', {}).items() if k.startswith('SP-')}
+    except ValueError:
+        tier_r = {}
 
 
 # CHECKER_REUSE_CMD=<earlier results.json>: re-evaluate without re-running `cmd:` checks.
@@ -126,6 +137,13 @@ def check(ref):
         return verdict([table[k] for k in ms], ref)
     if kind == 'job':
         sid = ref[4:]
+        m = re.match(r'tier-r-(SP-3[5-8])$', sid)
+        if m:
+            r = tier_r.get(m.group(1))
+            if not r:
+                return 'NOT RUN', f'{ref}: no Task 21 Tier R result' + ('' if runb else ' (Run B summary.json not supplied)')
+            st = r.get('status', 'NOT RUN')
+            return (st if st in ('PASS', 'FAIL') else 'NOT RUN'), f'{ref}: {st} — ' + str(r.get('evidence', ''))[:300]
         m = re.match(r'audit-kit-(S\d)$', sid)
         if m:
             r = kitres.get(m.group(1))
@@ -154,7 +172,7 @@ rows, order = [], {'FAIL': 0, 'NOT RUN': 1, 'PASS': 2}
 for path in sorted(glob.glob(os.path.join(cdir, 'Task_*.md'))):
     task = os.path.basename(path)[:-3]
     for line in open(path, encoding='utf-8'):
-        if not re.match(r'^\| (T\d\d-\d\d|AC-\d\d|AUD-\d\d) ', line):
+        if not re.match(r'^\| (T\d\d-\d\d|AC-\d\d|AUD-\d\d|SP-\d\d) ', line):
             continue
         cells = [c.strip() for c in re.split(r'(?<!\\)\|', line)[1:-1]]
         rid, req, chk = cells[0], cells[1], cells[2]
@@ -171,7 +189,7 @@ for r in rows:
     count[r['status'].split(' + ')[0]] += 1
 json.dump({'summary': dict(count), 'rows': rows}, open(os.path.join(out, 'results.json'), 'w', encoding='utf-8'), indent=1)
 with open(os.path.join(out, 'RESULTS.md'), 'w', encoding='utf-8') as f:
-    f.write('# Tasks 0-18 acceptance results\n\n')
+    f.write('# Tasks 0-18 (and, since r13, Task 21) acceptance results\n\n')
     f.write('Summary: ' + ', '.join(f'{k} {v}' for k, v in sorted(count.items())) + f' (rows: {len(rows)})\n\n')
     f.write('"+ REVIEW" means the automated checks gave this result and the row also needs the owner.\n\n')
     task = None

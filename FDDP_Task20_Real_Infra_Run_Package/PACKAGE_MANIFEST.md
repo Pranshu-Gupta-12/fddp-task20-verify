@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r13 (2026-12-11):** Task 21 (Slack and PagerDuty channels, ADR-0011, migration 0023) ported onto r11 (owner decisions D1-D7, see `CHANGELOG_r13.md`). The Run B kit now also runs the Task 21 Tier R criteria SP-35 to SP-38 on its own tenant after every Task 20 check, against a loopback Slack/PagerDuty contract receiver (never the real providers); `summarize.py` reports them separately (never NS-86 or the exit code). The checkpoint tree is now 468 files.
+
 > **r11 (2026-12-10):** the owner's decisions on review-pack sections A-G (see `CHANGELOG_r11.md`): ADR-0007, ADR-0008 and ADR-0009 Accepted; migrations 0018-0022 approved for deployment (approval only; recorded in the db-schema README's Deployment approval table); Task 19/20 documentation brought up to date. Documentation only; the tree is still 452 files.
 
 > **r10 (2026-12-10):** the owner's 14 CHANGE decisions from the review of the 26 REVIEW rows (see `CHANGELOG_r10.md`): documentation brought up to date (EDD sign-off, root README, CI README, schema-contracts, db-schema, auth-middleware, model-registry, alert-rule and audit READMEs), ADR-0004, ADR-0006 and ADR-0010 Accepted, ADR-0005 accepted as future work, ADR-0007/0008 tenant-consistency wording, and one test comment. No code, migration or contract changes. The tree is still 452 files.
@@ -37,7 +39,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `5e262417593211ee514317fc117a2d6a9938409ef1bd4d960e5778563409b5bf` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `79bf2821039558fe44a3f98318a358da830326bbf4a5ffd9da612a629e12857a` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `db3d5f2d58f2ae7f9b263ed817c21c1ce1c623aea1fc48ffaded7a423a1cd97b` | Task 19 audit kit, **unchanged** (optional AE-79 only) |
 
@@ -65,13 +67,14 @@ The package contains exactly the files allowed by proposal §6.
 | `compose/ae20-isolated.override.yml` | Run A: internal network; every host port removed (`!reset []`) | New |
 | `compose/ns20-isolated.override.yml` | Run B: the same isolation, plus the `mailpit` service (STARTTLS required; its certificate comes from a volume the runner fills) | New |
 | `runner/Dockerfile` | Runner image: Go 1.24.7, Python 3.12 with `drift-engine`, `psql`, `curl`. It verifies `SHA256SUMS.txt` (runner and kit files), the inputs and the checkpoint tree. | New, adapted from Task 19 |
-| `runner/expected-inputs.sha256`, `runner/checkpoint-tree.sha256` | Pins the three inputs and the 452-file checkpoint tree | New |
+| `runner/expected-inputs.sha256`, `runner/checkpoint-tree.sha256` | Pins the three inputs and the 468-file checkpoint tree | New |
 | `runner/runner-entrypoint.sh` | `run-a` and `run-b`, steps 0–9: secrets, inputs, services and freshness, prep, identity, kit, tree, sanitize, summary | New, adapted from Task 19 |
 | `runner/warm-build.sh` | Builds every Go binary of both runs once, at image build | New, adapted from Task 19 |
 | `runner/service-control.sh` | Stop/start allowlist through signal files | **Verbatim** from the Task 19 package, SHA-256 `6e812eef606a7ab67b4ee480250685f9659092d8b42cf5c90ffc06a7845aae99` |
 | `runner/sanitize.py` | Redacts every per-run value in the output | **Verbatim** from the Task 19 package, SHA-256 `29e7240b676c682c85386198aca59be4c1484ca7353348fc6935e05e1d0abdbd` |
-| `runner/summarize.py` | Computes AE-55 (Run A) and NS-86 (Run B plus Run A). Writes `summary.md` and `summary.json`. Never upgrades a result. | New |
-| `kit/notification-real-infra-verification-kit/verify-notification-real-infra.sh` | Run B: NS-81 to NS-85 and S-1 to S-6, as in proposal §3.2 and §3.3 | New |
+| `runner/summarize.py` | Computes AE-55 (Run A) and NS-86 (Run B plus Run A); r13: SP-35 to SP-37 and the SP-38 gate, reported separately (never NS-86 or the exit code). Writes `summary.md` and `summary.json`. Never upgrades a result. | New; r13 extended |
+| `kit/notification-real-infra-verification-kit/verify-notification-real-infra.sh` | Run B: NS-81 to NS-85 and S-1 to S-6, as in proposal §3.2 and §3.3; r13: Task 21 Tier R SP-35 to SP-38 (tenant D, after every Task 20 check) | New; r13 extended |
+| `kit/notification-real-infra-verification-kit/tools/provider.go` | r13: `nskit provider-receiver` (loopback TLS Slack/PagerDuty contract receiver), `provider-report` (§8.2 content re-implemented, sentinels, no secret printed), `conn-watch` (`/proc/net/tcp` connection watch) | New in r13 |
 | `kit/notification-real-infra-verification-kit/tools/main.go`, `go.mod.in` | `nskit` (the subcommands are listed in its header). It uses the **shipped** `delivery.VerifySignature`, `DispatchRecordKey`, `DispatchEventID` and `Mailer`, and the dispatch-event protobuf types, from the checkpoint through `replace`. | New |
 | `kit/notification-real-infra-verification-kit/README.md` | Processes, order, PASS rule, procedure readings, evidence files, self-test notice | New |
 | `inputs/` | The three pinned archives (§1) | Copied unchanged |

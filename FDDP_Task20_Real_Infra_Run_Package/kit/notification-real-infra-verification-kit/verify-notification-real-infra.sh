@@ -2,6 +2,8 @@
 #
 # verify-notification-real-infra.sh — Task 20 real-infrastructure criteria
 # NS-81 to NS-85 (and the supplementary, never-gating checks S-1 to S-6),
+# and, since r13, the Task 21 Tier R criteria SP-35 to SP-37 plus the kit's
+# SP-38 isolation checks (reported separately; never part of NS-86),
 # exactly as specified in Task_20_External_Verification_Kit_Proposal.md §3.2
 # and §3.3 (approved with Q1-Q6). Run B of the Task 20 run package.
 #
@@ -15,6 +17,7 @@
 # Results: $WORK/results.txt — one line per criterion and per sub-check:
 #   "NS-8x PASS|FAIL|NOT RUN — <notes>"   "  84.2 PASS|FAIL|NOT RUN — <notes>"
 #   "S-x PASS|FAIL|NOT RUN — <notes>"     (supplementary: never part of a PASS)
+#   "SP-3x PASS|FAIL|NOT RUN — <notes>"  (r13, Task 21 Tier R, after a "# Task 21" line)
 # A check that cannot run makes its criterion NOT RUN, never PASS.
 #
 # Required:  REPO, WORK, PRIV (a private tmpfs directory), BUILD_DIR,
@@ -28,7 +31,8 @@
 #            POSTGRES_ADMIN_USER (fddp_dev), KAFKA_BOOTSTRAP_SERVERS
 #            (kafka:9092), MAILPIT_HOST (mailpit), MAILPIT_SMTP_PORT (1025),
 #            MAILPIT_API (http://mailpit:8025), WAIT_SECONDS (180),
-#            MODE_LABEL, KEEP_DB (0).
+#            MODE_LABEL, KEEP_DB (0), VERSIONS_FILE (the launcher's
+#            versions.txt, read by SP-38's isolation check 38.1).
 #
 # Never printed or written to $WORK: passwords, the keyring key, webhook
 # signing secrets, OIDC tokens, verification codes, private keys, request
@@ -49,6 +53,7 @@ WAIT="${WAIT_SECONDS:-180}"
 # Loopback ports inside the runner (Q1: the receiver and the issuer never
 # leave the runner's loopback interface).
 OPORT=18443 RPORT=18444 UPORT=18445 APORT=18080 A2PORT=18081
+PVPORT=18446  # r13: Slack and PagerDuty contract receiver (Task 21 Tier R)
 CLIENT_ID=fddp-ns20-kit
 SMTP_FROM=fddp-notifications@kit.test MID_DOMAIN=notify.kit.test
 CLAIM_TTL=35s PARTITIONS=4
@@ -94,6 +99,11 @@ write_results() {
   echo "# Supplementary checks (reported only; never part of any PASS):" >> "$RES"
   local s
   for s in S-1 S-2 S-3 S-4 S-5 S-6; do echo "$s ${CK_STATUS[$s]:-NOT RUN} — ${CK_NOTE[$s]:-not reached}" >> "$RES"; done
+  echo "# Task 21 Tier R (r13; reported separately; never part of NS-86; the SP-38 gate is computed in the SUMMARY):" >> "$RES"
+  crit SP-35 35.1 35.2 35.3 35.4
+  crit SP-36 36.1 36.2 36.3
+  crit SP-37 37.1 37.2 37.3
+  crit SP-38i 38.1 38.2 38.3 38.4
   echo "Finished: $(date -u +%FT%TZ)" >> "$RES"
 }
 
@@ -190,15 +200,15 @@ waitfor 120 "Mailpit answering with STARTTLS" bash -c "'$NS' mailpit-probe '$MP_
 
 # ---- OIDC issuer, receivers, API ------------------------------------------------
 id() { "$K" uuid "$1-$DB"; }
-TA=$(id tenant-a) TB=$(id tenant-b) TC=$(id tenant-c)
-for t in "$TA:a" "$TB:b" "$TC:c"; do
+TA=$(id tenant-a) TB=$(id tenant-b) TC=$(id tenant-c) TD=$(id tenant-d)  # r13: tenant D is Task 21's (SP-35 to SP-38)
+for t in "$TA:a" "$TB:b" "$TC:c" "$TD:d"; do
   q "INSERT INTO tenants (id, name, tier, region) VALUES ('${t%%:*}', 'nskit-${t##*:}', 'standard', 'us-east-1')" || b0_fail "seed tenants"
 done
 env -i PATH=/usr/bin:/bin "$NS" oidc "127.0.0.1:$OPORT" "http://127.0.0.1:$OPORT" "$CLIENT_ID" "$PRIV/tokens" \
-  "ownerA:$TA:owner" "ownerB:$TB:owner" "ownerC:$TC:owner" > "$LOGS/oidc.log" 2>&1 &
+  "ownerA:$TA:owner" "ownerB:$TB:owner" "ownerC:$TC:owner" "ownerD:$TD:owner" > "$LOGS/oidc.log" 2>&1 &
 PID[oidc]=$!
-waitfor 20 "OIDC tokens" test -s "$PRIV/tokens/ownerC" || b0_fail "OIDC issuer did not start"
-for n in ownerA ownerB ownerC; do printf 'Authorization: Bearer %s\n' "$(cat "$PRIV/tokens/$n")" > "$PRIV/tokens/$n.hdr"; cp "$PRIV/tokens/$n" "$PRIV/secret-values/NS20_TOKEN_$n"; done
+waitfor 20 "OIDC tokens" test -s "$PRIV/tokens/ownerD" || b0_fail "OIDC issuer did not start"
+for n in ownerA ownerB ownerC ownerD; do printf 'Authorization: Bearer %s\n' "$(cat "$PRIV/tokens/$n")" > "$PRIV/tokens/$n.hdr"; cp "$PRIV/tokens/$n" "$PRIV/secret-values/NS20_TOKEN_$n"; done
 echo '{"delay_ms":0,"plans":{}}' > "$PRIV/receiver-control.json"
 env -i PATH=/usr/bin:/bin "$NS" https-receiver "127.0.0.1:$RPORT" "$PRIV/pki/receiver.crt" "$PRIV/pki/receiver.key" \
   "$PRIV/requests.jsonl" "$PRIV/receiver-control.json" "$PRIV/receiver-marker" > "$LOGS/receiver.log" 2>&1 &
@@ -706,6 +716,328 @@ s2="${CK_STATUS[S-2]:-NOT RUN}"
 if [ "$s2" != PASS ]; then n+=("S-2 $s2"); if [ "$r" = PASS ]; then if [ "$s2" = FAIL ]; then r=FAIL; else r="NOT RUN"; fi; fi; fi
 [ "$r" = PASS ] && n=("API and worker start with a clean environment (env -i) whose only trust settings are SSL_CERT_FILE and SSL_CERT_DIR = the kit CA alone; S-2 PASS")
 check 84.4 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+
+# ============================== Task 21 Tier R: SP-35 to SP-38 (r13) ================
+# Task 21 (ADR-0011): Slack and PagerDuty channels on the same real Kafka and
+# PostgreSQL. It runs after every Task 20 check above, on its own tenant D,
+# so no NS-8x or S-x count changes. The results are reported separately and
+# are never part of NS-86; the SP-38 gate itself (SP-35 to SP-37 PASS, NS-86
+# PASS, these isolation checks) is computed by summarize.py. The contract
+# receiver is a loopback TLS server that emulates FDDP's reading of the
+# provider documentation (ADR-0011): it is never Slack or PagerDuty, and
+# nothing here is provider verification (SP-X stays BLOCKED).
+T21IDS="35.1 35.2 35.3 35.4 36.1 36.2 36.3 37.1 37.2 37.3 38.1 38.2 38.3 38.4"
+t21_skip() { local i; for i in $T21IDS; do [ -n "${CK_STATUS[$i]+x}" ] || check "$i" "NOT RUN" "$1"; done; }
+hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
+PCTL="$PRIV/provider-control.json" PREQ="$PRIV/provider-requests.jsonl"
+t21_report() { # per-request lines (no secret: the routing key is compared, the Slack URL path never shown)
+  q "SELECT d.id||' '||d.alert_id||' '||coalesce(a.severity,'-') FROM notification_dispatches d JOIN alerts a ON a.id = d.alert_id WHERE d.tenant_id = '$TD'" > "$PRIV/t21-expect.txt"
+  "$NS" provider-report "$PREQ" slack "$PRIV/t21-expect.txt" "$PRIV/t21-sentinels.txt" - > "$WORK/t21-slack-requests.txt"
+  "$NS" provider-report "$PREQ" pagerduty "$PRIV/t21-expect.txt" "$PRIV/t21-sentinels.txt" "$PRIV/routing-key-d" > "$WORK/t21-pagerduty-requests.txt"
+}
+preq() { grep -h "^req kind=\(slack\|pagerduty\) .* nid=$1 " "$WORK/t21-slack-requests.txt" "$WORK/t21-pagerduty-requests.txt"; }
+t21_content_ok() { # <request line> <type>: every content and transport check of SP-35
+  local L=" $1 " want
+  for want in no_link=true sentinels=0 known=true shape_ok=true ua=FDDP-Notifications/1 ctype=application/json; do [[ "$L" == *" $want "* ]] || return 1; done
+  [[ "$L" =~ \ tls=TLS1\.[23]\  ]] || return 1
+  if [ "$2" = slack ]; then [[ "$L" == *" text_ok=true "* ]]; else [[ "$L" == *" fields_ok=true "* && "$L" == *" routing_key_ok=true "* ]]; fi
+}
+t21_inflight() { [ "$(grep -c '"kind":"pagerduty"' "$PREQ")" -gt "$npd0" ] && qeq "SELECT status FROM notification_dispatches WHERE id = '$PD361'" in_flight; }
+
+t21() {
+  local r n st st2 st3 st4 ck uh x d c L typ p rc wl rl i
+  echo '{"delay_ms":0,"plans":{}}' > "$PCTL"
+  env -i PATH=/usr/bin:/bin "$NS" provider-receiver "127.0.0.1:$PVPORT" "$PRIV/pki/receiver.crt" "$PRIV/pki/receiver.key" "$PREQ" "$PCTL" > "$LOGS/provider-receiver.log" 2>&1 &
+  PID[provider]=$!
+  env -i PATH=/usr/bin:/bin "$NS" conn-watch "$WORK/t21-connections.txt" "$PGH" "${KAFKA%%:*}" "$MP_HOST" > "$LOGS/conn-watch.log" 2>&1 &
+  PID[connwatch]=$!
+  waitfor 20 "provider contract receiver" grep -q listening "$LOGS/provider-receiver.log" || { T21WHY="the contract receiver did not start"; return 1; }
+  # Every FDDP process of this phase runs with FDDP_ENVIRONMENT=test (SP-38): the
+  # long-running Task 20 processes are replaced by t21-* instances; the API
+  # already has it (TESTEGRESS). The worker also gets the loopback PagerDuty URL.
+  for p in relay router ae-relay ae-evaluator worker; do [ -n "${PID[$p]+x}" ] && stop_term "$p"; done
+  T21E=(FDDP_ENVIRONMENT=test)
+  PDURL="https://127.0.0.1:$PVPORT/v2/enqueue"
+  T21W=("${WENV[@]}" PAGERDUTY_EVENTS_URL="$PDURL")
+  start t21-relay "$NSVC" "${DBENV[@]}" KAFKA_BOOTSTRAP_SERVERS="$KAFKA" NOTIFICATION_API_ENABLED=false NOTIFICATION_ROUTER_ENABLED=false NOTIFICATION_RELAY_ENABLED=true \
+    NOTIFICATION_RELAY_POSTGRES_PASSWORD="$NOTIFICATION_RELAY_PASSWORD" NOTIFICATIONS_TOPIC_PARTITIONS=$PARTITIONS NOTIFICATIONS_TOPIC_REPLICATION_FACTOR=1 "${T21E[@]}"
+  start t21-ae-relay "$AE" "${AEENV[@]}" ALERT_ENGINE_EVALUATOR_ENABLED=false ALERT_ENGINE_RELAY_ENABLED=true "${T21E[@]}"
+  start t21-ae-evaluator "$AE" "${AEENV[@]}" ALERT_ENGINE_EVALUATOR_ENABLED=true ALERT_ENGINE_RELAY_ENABLED=false "${T21E[@]}"
+  start t21-router "$NSVC" "${DBENV[@]}" KAFKA_BOOTSTRAP_SERVERS="$KAFKA" NOTIFICATION_API_ENABLED=false NOTIFICATION_ROUTER_ENABLED=true NOTIFICATION_RELAY_ENABLED=false "${T21E[@]}"
+  start t21-worker "$WRK" "${T21W[@]}"
+  sleep 5
+  for p in t21-relay t21-ae-relay t21-ae-evaluator t21-router t21-worker api; do alive "$p" || { T21WHY="process $p is not running (logs/$p.log)"; return 1; }; done
+
+  # Per-run credentials (tmpfs only; redacted from the evidence by the runner).
+  SLACK_PATH="/services/T$(hex 6)/B$(hex 6)/$(hex 12)"
+  SLACK_URL="https://127.0.0.1:$PVPORT$SLACK_PATH"
+  RK_D="$(hex 16)"  # 32 printable ASCII characters (OD-13 A)
+  printf '%s' "$SLACK_URL" > "$PRIV/secret-values/NS20_SLACK_URL_D"
+  printf '%s' "$SLACK_PATH" > "$PRIV/secret-values/NS20_SLACK_PATH_D"
+  printf '%s' "$RK_D" > "$PRIV/secret-values/NS20_ROUTING_KEY_D"; printf '%s' "$RK_D" > "$PRIV/routing-key-d"
+
+  # Sentinels (SP-15 / SP-35): unique values in every other alert and rule field.
+  SN=$(hex 6)
+  S_FEAT="sntl_feat_$SN" S_MODEL="sntl-model-$SN" S_VER="sntl-ver-$SN" S_THR=0.0314159 S_OBS=7.654321
+  printf '%s\n' "$S_FEAT" "$S_MODEL" "$S_VER" "$SN" "$S_THR" "$S_OBS" psi nskit "$TD" > "$PRIV/t21-sentinels.txt"
+  BASELINE_D="{\"format_version\":1,\"features\":{\"$S_FEAT\":{\"feature_type\":\"numeric\",\"bin_edges\":[0,18,40,65],\"counts\":[2,30,40,25,3]}}}"
+  t21_rule() { # <tag> -> "<version>|<rule>" for tenant D
+    local m v rr; m=$(id "m-$1") v=$(id "v-$1") rr=$(id "r-$1")
+    q "INSERT INTO models (id, tenant_id, name) VALUES ('$m', '$TD', '$S_MODEL-$1');
+       INSERT INTO model_versions (id, model_id, tenant_id, version_label, feature_schema, status) VALUES ('$v', '$m', '$TD', '$S_VER-$1', '{\"$S_FEAT\":\"number\"}', 'active');
+       INSERT INTO baselines (model_version_id, tenant_id, type, reference_pointer, computed_stats) VALUES ('$v', '$TD', 'static', 's3://nskit', '$BASELINE_D');
+       INSERT INTO alert_rules (id, model_version_id, tenant_id, feature_name, metric_type, threshold, comparison, enabled) VALUES ('$rr', '$v', '$TD', '$S_FEAT', 'psi', $S_THR, 'gte', true);" >/dev/null || return 1
+    printf '%s\n' "$m" "$v" "$rr" >> "$PRIV/t21-sentinels.txt"
+    echo "$v|$rr"
+  }
+  t21_alerts() { local tag xx; for tag in "$@"; do xx=$(t21_rule "$tag") || return 1; "$K" produce-measurements "$KAFKA" "$TD" "${xx%%|*}" "$W0" 1 "$S_FEAT" psi "$S_OBS" > /dev/null || return 1; done; }
+  t21_new() { q "SELECT id FROM notification_dispatches WHERE tenant_id = '$TD' AND created_at > '$1' ORDER BY id"; }
+
+  # ---------------- SP-35 ----------------
+  log "SP-35: Slack and PagerDuty channels end to end on real Kafka and PostgreSQL"
+  st=$(api createSD "$APORT" POST /v1/notification-channels ownerD "{\"type\":\"slack\",\"config\":{\"webhook_url\":\"$SLACK_URL\"}}")
+  CH_SD=$(jget createSD id); ck=$("$NS" json-keys "$PRIV/api/createSD.body" config 2>/dev/null); uh=$(jget createSD config.url_host)
+  st2=$(api verifySD "$APORT" POST "/v1/notification-channels/$CH_SD/verify" ownerD '{"send_test_message":true}')
+  : > "$PRIV/t21-expect.txt"; : > "$PRIV/t21-sentinels-empty.txt"
+  "$NS" provider-report "$PREQ" slack "$PRIV/t21-expect.txt" "$PRIV/t21-sentinels-empty.txt" - > "$WORK/t21-slack-verify.txt"
+  n=(); r=PASS
+  [ "$st" = 201 ] && isuuid "$CH_SD" && n+=("create 201") || { r=FAIL; n+=("create status $st"); }
+  [ "$ck" = url_host ] && [ "$uh" = 127.0.0.1 ] && n+=("config = {url_host: 127.0.0.1} (the URL is never returned)") || { r=FAIL; n+=("config keys {$ck} url_host=$uh"); }
+  [ -z "$(jget createSD signing_secret)" ] || { r=FAIL; n+=("a signing_secret was returned"); }
+  [ "$st2" = 200 ] && [ "$(jget verifySD verified)" = true ] && [ "$(jget verifySD verification_basis)" = slack_test_message ] \
+    && n+=("send_test_message -> 200 verified, verification_basis slack_test_message") || { r=FAIL; n+=("verify $st2 verified=$(jget verifySD verified) basis=$(jget verifySD verification_basis)"); }
+  c=$(grep -c '^req kind=slack-verify ' "$WORK/t21-slack-verify.txt"); L=$(grep '^req kind=slack-verify ' "$WORK/t21-slack-verify.txt" | head -1)
+  [ "$c" = 1 ] && [[ " $L " == *" shape_ok=true "* && " $L " == *" no_link=true "* ]] && [[ "$L" =~ \ tls=TLS1\.[23]\  ]] \
+    && n+=("exactly one request at the contract receiver: the fixed §8.2 test text, body {text} only, TLS 1.2+") || { r=FAIL; n+=("$c verification requests at the receiver"); }
+  [ "$(grep -c '^req kind=slack ' "$WORK/t21-slack-verify.txt")" = 0 ] || { r=FAIL; n+=("a delivery request during verification"); }
+  qeq "SELECT (secret_ciphertext IS NOT NULL AND secret_key_id IS NOT NULL AND verified_at IS NOT NULL AND config::text NOT LIKE '%/services/%' AND config::text NOT LIKE '%webhook_url%')::text FROM notification_channels WHERE id = '$CH_SD'" true \
+    && n+=("URL sealed (ciphertext + key id), not in config; verified_at set") || { r=FAIL; n+=("credential storage or verified_at wrong"); }
+  check 35.1 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+
+  st3=$(api createPD "$APORT" POST /v1/notification-channels ownerD "{\"type\":\"pagerduty\",\"config\":{\"routing_key\":\"$RK_D\"}}")
+  CH_PD=$(jget createPD id); ck=$("$NS" json-keys "$PRIV/api/createPD.body" config 2>/dev/null)
+  st4=$(api verifyPD "$APORT" POST "/v1/notification-channels/$CH_PD/verify" ownerD '{"administrative_confirmation":true}')
+  n=(); r=PASS
+  [ "$st3" = 201 ] && isuuid "$CH_PD" && n+=("create 201") || { r=FAIL; n+=("create status $st3"); }
+  [ "$ck" = integration ] && [ "$(jget createPD config.integration)" = events_v2 ] && n+=("config = {integration: events_v2}") || { r=FAIL; n+=("config keys {$ck}"); }
+  [ "$st4" = 200 ] && [ "$(jget verifyPD verified)" = true ] && [ "$(jget verifyPD verification_basis)" = administrative_confirmation ] \
+    && n+=("administrative_confirmation -> 200 verified, verification_basis administrative_confirmation") || { r=FAIL; n+=("verify $st4 verified=$(jget verifyPD verified) basis=$(jget verifyPD verification_basis)"); }
+  [ "$(grep -c '"kind":"pagerduty"' "$PREQ" 2>/dev/null || true)" = 0 ] && n+=("0 requests to the PagerDuty contract receiver (nothing is sent on verification)") || { r=FAIL; n+=("PagerDuty requests during verification"); }
+  qeq "SELECT (secret_ciphertext IS NOT NULL AND secret_key_id IS NOT NULL AND verified_at IS NOT NULL AND config::text NOT LIKE '%routing_key%')::text FROM notification_channels WHERE id = '$CH_PD'" true \
+    && n+=("routing key sealed (ciphertext + key id), no routing_key in config; verified_at set") || { r=FAIL; n+=("credential storage or verified_at wrong"); }
+  check 35.2 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+
+  T35=$(q "SELECT clock_timestamp()")
+  t21_alerts e1 || { T21WHY="seeding or producing the SP-35 alert failed"; return 1; }
+  n=(); r=PASS
+  waitfor "$WAIT" "2 dispatches for tenant D" qeq "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND created_at > '$T35'" 2 || r=FAIL
+  waitfor "$WAIT" "both delivered" qeq "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND created_at > '$T35' AND status = 'delivered'" 2 || r=FAIL
+  t21_report
+  N35=$(t21_new "$T35")
+  qeq "SELECT string_agg(channel_type||':'||notification_channel_id, ',' ORDER BY channel_type) FROM notification_dispatches WHERE tenant_id = '$TD' AND created_at > '$T35'" "pagerduty:$CH_PD,slack:$CH_SD" \
+    || { r=FAIL; n+=("dispatches are not exactly one Slack and one PagerDuty for tenant D's two channels"); }
+  for d in $N35; do
+    typ=$(q "SELECT channel_type FROM notification_dispatches WHERE id = '$d'")
+    c=$(preq "$d" | grep -c .); L=$(preq "$d" | head -1)
+    [ "$c" = 1 ] || { r=FAIL; n+=("$typ $d: $c requests"); continue; }
+    t21_content_ok "$L" "$typ" || { r=FAIL; n+=("$typ $d: content check failed ($(sed 's/^req //; s/ received=[^ ]*//' <<<"$L"))"); }
+    qeq "SELECT status||'/'||coalesce(last_result_code,'-')||'/'||attempts FROM notification_dispatches WHERE id = '$d'" "delivered/http_2xx/1" || { r=FAIL; n+=("$typ $d: $(q "SELECT status||'/'||coalesce(last_result_code,'-')||'/'||attempts FROM notification_dispatches WHERE id = '$d'")"); }
+  done
+  [ "$r" = PASS ] && n=("one real alert -> exactly 1 Slack and 1 PagerDuty dispatch, each delivered on attempt 1 (http_2xx) with exactly 1 request at its contract receiver; Slack text and PagerDuty trigger (routing key, dedup_key, summary, source, severity, custom_details) equal the §8.2 templates; body fields only; 0 sentinels in headers or body; no link; TLS 1.2+; User-Agent FDDP-Notifications/1")
+  check 35.3 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+
+  n=(); r=PASS
+  qeq "SELECT count(*) FROM alert_event_outbox WHERE tenant_id = '$TD' AND published_at IS NOT NULL" 1 || { r=FAIL; n+=("tenant D alert events published: $(q "SELECT count(*) FROM alert_event_outbox WHERE tenant_id = '$TD' AND published_at IS NOT NULL")"); }
+  qeq "SELECT count(*) FROM notification_outbox WHERE tenant_id = '$TD' AND published_at IS NULL" 0 || { r=FAIL; n+=("unpublished tenant D outbox rows"); }
+  "$NS" consume-dispatch "$KAFKA" 60 > "$WORK/t21-dispatch-35.txt"
+  for x in $(q "SELECT event_id FROM notification_outbox WHERE tenant_id = '$TD' ORDER BY seq"); do
+    L=$(grep " event_id=$x " "$WORK/t21-dispatch-35.txt" | head -1)
+    [ -n "$L" ] || { r=FAIL; n+=("outbox event $x not on notifications.dispatch"); continue; }
+    for want in decode_ok=true key_ok=true eid_ok=true ids_only=true; do [[ "$L" == *" $want "* ]] || { r=FAIL; n+=("event $x: not $want"); }; done
+  done
+  waitfor 60 "router and dispatch lag 0" bash -c "[ \"\$('$NS' group-lag '$KAFKA' notification-router alerts.triggered)\" = lag=0 ] && [ \"\$('$NS' group-lag '$KAFKA' notification-dispatch notifications.dispatch)\" = lag=0 ]"
+  l1=$(lag_dispatch); l2=$("$NS" group-lag "$KAFKA" notification-router alerts.triggered)
+  [ "$l1" = lag=0 ] && [ "$l2" = lag=0 ] || { r=FAIL; n+=("notification-dispatch $l1, notification-router $l2"); }
+  [ "$r" = PASS ] && n=("the alert event went through the real alerts.triggered (published_at set) and both dispatches through the real notifications.dispatch (key, event id and ids-only checks); notification-router $l2; notification-dispatch $l1")
+  check 35.4 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+
+  # ---------------- SP-36 ----------------
+  log "SP-36: crash re-send keeps the dedup_key; 429 + Retry-After then 2xx -> attempt 2"
+  echo '{"delay_ms":6000,"plan_id":"sp36-1","plans":{}}' > "$PCTL"
+  npd0=$(grep -c '"kind":"pagerduty"' "$PREQ" || true)
+  T361=$(q "SELECT clock_timestamp()")
+  t21_alerts e2 || { T21WHY="producing the SP-36 crash alert failed"; return 1; }
+  waitfor "$WAIT" "2 dispatches for the crash alert" qeq "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND created_at > '$T361'" 2
+  PD361=$(q "SELECT id FROM notification_dispatches WHERE tenant_id = '$TD' AND created_at > '$T361' AND channel_type = 'pagerduty'")
+  if isuuid "$PD361" && waitfor 90 "the PagerDuty request received while in flight" t21_inflight; then
+    stop_kill t21-worker
+    echo '{"delay_ms":0,"plan_id":"sp36-1","plans":{}}' > "$PCTL"
+    mv "$LOGS/t21-worker.log" "$LOGS/t21-worker-1.log"
+    start t21-worker "$WRK" "${T21W[@]}"
+    n=(); r=PASS
+    waitfor $((WAIT + 60)) "both crash-alert dispatches delivered" qeq "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND created_at > '$T361' AND status = 'delivered'" 2 || { r=FAIL; n+=("not delivered after the crash"); }
+    t21_report
+    c=$(preq "$PD361" | grep -c .)
+    dks=$(preq "$PD361" | sed -n 's/.* dedup_key=\([^ ]*\) .*/\1/p' | sort -u)
+    al=$(q "SELECT alert_id FROM notification_dispatches WHERE id = '$PD361'")
+    [ "$c" = 2 ] && [ "$dks" = "fddp-alert-$al" ] && n+=("PagerDuty request received, worker SIGKILLed while in flight, re-sent after the claim expired: 2 requests, identical dedup_key fddp-alert-<alert_id> and notification id") \
+      || { r=FAIL; n+=("PagerDuty requests for the in-flight dispatch: $c; dedup_keys: $(tr '\n' ' ' <<<"$dks")"); }
+    while read -r L; do t21_content_ok "$L" pagerduty || { r=FAIL; n+=("a re-sent PagerDuty request fails the content check"); }; done < <(preq "$PD361")
+    SL361=$(q "SELECT id FROM notification_dispatches WHERE tenant_id = '$TD' AND created_at > '$T361' AND channel_type = 'slack'")
+    c=$(preq "$SL361" | grep -c .); [ "$c" -ge 1 ] && [ "$c" -le 2 ] && n+=("the Slack dispatch of the same alert: $c request(s) (Slack has no deduplication, R-1; at most one re-send)") || { r=FAIL; n+=("Slack dispatch: $c requests"); }
+    check 36.1 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+  else
+    echo '{"delay_ms":0,"plan_id":"sp36-1","plans":{}}' > "$PCTL"
+    check 36.1 "NOT RUN" "the PagerDuty dispatch was not observed received and in flight within 90 s, so the crash re-send could not be exercised"
+    waitfor "$WAIT" "deliveries" qeq "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND status <> 'delivered'" 0
+  fi
+
+  echo '{"delay_ms":0,"plan_id":"sp36-2","plans":{"slack":[{"status":429,"retry_after":"3"}],"pagerduty":[{"status":429,"retry_after":"3"}]}}' > "$PCTL"
+  T362=$(q "SELECT clock_timestamp()")
+  t21_alerts e3 || { T21WHY="producing the SP-36 retry alert failed"; return 1; }
+  waitfor "$WAIT" "2 dispatches for the retry alert" qeq "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND created_at > '$T362'" 2
+  mid=no
+  waitfor 60 "attempt 1 answered 429 (pending, attempts 1, http_429, next_attempt_at set)" qge "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND created_at > '$T362' AND attempts = 1 AND last_result_code = 'http_429' AND next_attempt_at IS NOT NULL" 1 && mid=yes
+  n=(); r=PASS
+  waitfor $((WAIT + 60)) "both retry-alert dispatches delivered" qeq "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND created_at > '$T362' AND status = 'delivered'" 2 || { r=FAIL; n+=("not delivered"); }
+  echo '{"delay_ms":0,"plan_id":"sp36-3","plans":{}}' > "$PCTL"
+  t21_report
+  for d in $(t21_new "$T362"); do
+    typ=$(q "SELECT channel_type FROM notification_dispatches WHERE id = '$d'")
+    mapfile -t RL < <(preq "$d")
+    if [ "${#RL[@]}" != 2 ]; then r=FAIL; n+=("$typ: ${#RL[@]} requests (want 2)"); continue; fi
+    [[ " ${RL[0]} " == *" status=429 retry_after=3 "* ]] || { r=FAIL; n+=("$typ: first answer not 429 with Retry-After 3"); }
+    [[ " ${RL[1]} " =~ \ status=20[02]\  ]] || { r=FAIL; n+=("$typ: second answer not 2xx"); }
+    t1=$(sed -n 's/.* t_ms=\([0-9]*\) .*/\1/p' <<<"${RL[0]}"); t2=$(sed -n 's/.* t_ms=\([0-9]*\) .*/\1/p' <<<"${RL[1]}")
+    gap=$(( ${t2:-0} - ${t1:-0} ))
+    [ "$gap" -ge 2900 ] || { r=FAIL; n+=("$typ: second attempt ${gap} ms after the first (Retry-After 3 s not honoured)"); }
+    for L in "${RL[@]}"; do t21_content_ok "$L" "$typ" || { r=FAIL; n+=("$typ: a request fails the content check"); }; done
+    qeq "SELECT status||'/'||coalesce(last_result_code,'-')||'/'||attempts FROM notification_dispatches WHERE id = '$d'" "delivered/http_2xx/2" || { r=FAIL; n+=("$typ: $(q "SELECT status||'/'||coalesce(last_result_code,'-')||'/'||attempts FROM notification_dispatches WHERE id = '$d'")"); }
+    qeq "SELECT count(*) FROM notification_outbox WHERE notification_id = '$d' AND attempt_number = 2" 1 || { r=FAIL; n+=("$typ: no attempt-2 outbox row"); }
+    n+=("$typ: 429 (Retry-After 3) then 2xx ${gap} ms later")
+  done
+  [ "$mid" = yes ] && n+=("intermediate state observed: pending, attempts 1, http_429, next_attempt_at set") || n+=("intermediate state not sampled (not required)")
+  [ "$r" = PASS ] && n=("Slack and PagerDuty each: attempt 1 -> 429 with Retry-After 3, attempt 2 (new outbox row through the real broker) -> 2xx at least 3 s later; delivered/http_2xx/attempts 2; content unchanged" "${n[@]}")
+  check 36.2 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+
+  n=(); r=PASS
+  qeq "SELECT count(*) FROM notification_quarantine" 0 || { r=FAIL; n+=("notification_quarantine=$(q "SELECT count(*) FROM notification_quarantine")"); }
+  qeq "SELECT count(*) FROM notification_outbox WHERE quarantined_at IS NOT NULL" 0 || { r=FAIL; n+=("quarantined_at rows"); }
+  qeq "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND (status IN ('failed_permanent','dead_lettered') OR last_result_code IN ('egress_blocked','secret_unavailable','pagerduty_not_configured'))" 0 \
+    || { r=FAIL; n+=("tenant D: $(q "SELECT string_agg(status||'/'||coalesce(last_result_code,'-'), ',') FROM notification_dispatches WHERE tenant_id = '$TD' AND status <> 'delivered'")"); }
+  [ "$r" = PASS ] && n=("0 notification_quarantine rows; 0 quarantined_at; tenant D: 0 failed_permanent / dead_lettered, no egress_blocked, secret_unavailable or pagerduty_not_configured")
+  check 36.3 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+
+  # ---------------- SP-37 ----------------
+  log "SP-37: broker outage while dispatching Slack and PagerDuty"
+  stop_term t21-relay; rc=$?; mv "$LOGS/t21-relay.log" "$LOGS/t21-relay-1.log"
+  T37=$(q "SELECT clock_timestamp()")
+  t21_alerts f1 f2 || { T21WHY="producing the SP-37 alerts failed"; return 1; }
+  waitfor "$WAIT" "4 tenant D rows routed and pending" qeq "SELECT count(*) FROM notification_outbox WHERE tenant_id = '$TD' AND published_at IS NULL" 4
+  N37=$(t21_new "$T37")
+  OB37="SELECT seq FROM notification_outbox WHERE tenant_id = '$TD' AND published_at IS NULL"
+  q "UPDATE notification_outbox SET available_at = now() + interval '1 hour' WHERE seq IN ($OB37)" > /dev/null
+  SEQ37=$(q "$OB37" | tr '\n' ',' | sed 's/,$//')
+  start t21-relay "$NSVC" "${DBENV[@]}" KAFKA_BOOTSTRAP_SERVERS="$KAFKA" NOTIFICATION_API_ENABLED=false NOTIFICATION_ROUTER_ENABLED=false NOTIFICATION_RELAY_ENABLED=true \
+    NOTIFICATION_RELAY_POSTGRES_PASSWORD="$NOTIFICATION_RELAY_PASSWORD" NOTIFICATIONS_TOPIC_PARTITIONS=$PARTITIONS NOTIFICATIONS_TOPIC_REPLICATION_FACTOR=1 "${T21E[@]}"
+  sleep 5
+  early=$(q "SELECT count(*) FROM notification_outbox WHERE published_at IS NOT NULL AND seq IN (${SEQ37:-0})")
+  wl=$(wc -l < "$LOGS/t21-worker.log"); rl=$(wc -l < "$LOGS/t21-relay.log")
+  log "stopping the broker: $KAFKA_STOP_CMD"
+  T0=$(date +%s)
+  eval "$KAFKA_STOP_CMD" > "$WORK/t21-kafka-stop.log" 2>&1; src=$?
+  if timeout 15 "$K" kafka-check "$KAFKA" > "$WORK/t21-kafka-check-during-outage.txt" 2>&1; then OUTAGE=0; else OUTAGE=1; fi
+  q "UPDATE notification_outbox SET available_at = now() WHERE seq IN (${SEQ37:-0})" > /dev/null
+  n=(); r=PASS
+  [ "$src" = 0 ] || { r=FAIL; n+=("broker stop failed (exit $src)"); }
+  [ "$rc" = 0 ] || { r=FAIL; n+=("relay exit $rc on SIGTERM"); }
+  [ "$early" = 0 ] || { r=FAIL; n+=("$early rows published before the outage"); }
+  c_att=FAIL c_rel=FAIL c_wrk=FAIL
+  for ((i = 0; i < 120; i++)); do
+    [ "$(q "SELECT count(*) FROM notification_outbox WHERE tenant_id = '$TD' AND published_at IS NULL AND attempts >= 1")" -ge 1 ] 2>/dev/null && c_att=PASS
+    tail -n +$((rl + 1)) "$LOGS/t21-relay.log" | grep '"event":"transient_failure"' | grep -q '"stage":"publish"' && c_rel=PASS
+    tail -n +$((wl + 1)) "$LOGS/t21-worker.log" | grep '"event":"transient_failure"' | grep -q '"stage":"fetch"' && c_wrk=PASS
+    [ "$c_att$c_rel$c_wrk" = PASSPASSPASS ] && break
+    [ $(( $(date +%s) - T0 )) -ge 60 ] && break
+    sleep 0.5
+  done
+  pub_down=$(q "SELECT count(*) FROM notification_outbox WHERE published_at IS NOT NULL AND seq IN (${SEQ37:-0})")
+  [ "$c_att" = PASS ] && n+=("attempts >= 1 on the pending rows") || { r=FAIL; n+=("no attempt recorded within 60 s"); }
+  [ "$c_rel" = PASS ] && n+=("relay transient_failure stage:publish") || { r=FAIL; n+=("no relay transient_failure stage:publish"); }
+  [ "$c_wrk" = PASS ] && n+=("worker transient_failure stage:fetch") || { r=FAIL; n+=("no worker transient_failure stage:fetch"); }
+  [ "$pub_down" = 0 ] && n+=("nothing published while the broker was down") || { r=FAIL; n+=("$pub_down rows published while the broker was down"); }
+  if [ "$OUTAGE" = 1 ]; then check 37.1 "$r" "broker confirmed unreachable after the stop; 2 alerts -> 4 Slack/PagerDuty dispatches pending; $(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+  else check 37.1 "NOT RUN" "the broker was still reachable after the stop request (stop exit $src): no outage happened, so none is reported"; fi
+  log "starting the broker: $KAFKA_START_CMD"
+  eval "$KAFKA_START_CMD" > "$WORK/t21-kafka-start.log" 2>&1; sst=$?
+  n=(); r=PASS
+  [ "$sst" = 0 ] || { r=FAIL; n+=("broker start failed (exit $sst)"); }
+  waitfor 180 "tenant D rows published" qeq "SELECT count(*) FROM notification_outbox WHERE tenant_id = '$TD' AND published_at IS NULL" 0 || { r=FAIL; n+=("unpublished rows remain"); }
+  waitfor 180 "tenant D dispatches delivered" qeq "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND status <> 'delivered'" 0 || { r=FAIL; n+=("$(q "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND status <> 'delivered'") not delivered"); }
+  waitfor 120 "lags 0" bash -c "[ \"\$('$NS' group-lag '$KAFKA' notification-dispatch notifications.dispatch)\" = lag=0 ] && [ \"\$('$NS' group-lag '$KAFKA' notification-router alerts.triggered)\" = lag=0 ]"
+  l1=$(lag_dispatch); l2=$("$NS" group-lag "$KAFKA" notification-router alerts.triggered)
+  [ "$l1" = lag=0 ] && [ "$l2" = lag=0 ] || { r=FAIL; n+=("notification-dispatch $l1, notification-router $l2"); }
+  t21_report
+  for d in $N37; do c=$(preq "$d" | grep -c .); typ=$(q "SELECT channel_type FROM notification_dispatches WHERE id = '$d'"); [ "$c" = 1 ] || { r=FAIL; n+=("$typ $d: $c requests"); }; done
+  [ "$(wc -w <<<"$N37")" = 4 ] || { r=FAIL; n+=("$(wc -w <<<"$N37") outage dispatches, want 4"); }
+  [ "$r" = PASS ] && n=("within 180 s of the restart: every row published, the 4 Slack/PagerDuty dispatches delivered with exactly one request each; notification-dispatch $l1; notification-router $l2")
+  if [ "$OUTAGE" = 1 ]; then check 37.2 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+  else check 37.2 "NOT RUN" "no confirmed outage to recover from ($(printf '%s; ' "${n[@]}" | sed 's/; $//'))"; fi
+  n=(); r=PASS
+  qeq "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND status IN ('failed_permanent','dead_lettered')" 0 || { r=FAIL; n+=("failed_permanent/dead_lettered rows"); }
+  qeq "SELECT count(*) FROM notification_quarantine" 0 || { r=FAIL; n+=("notification_quarantine rows"); }
+  qeq "SELECT count(*) FROM notification_outbox WHERE quarantined_at IS NOT NULL" 0 || { r=FAIL; n+=("quarantined_at rows"); }
+  [ "$r" = PASS ] && n=("tenant D: 0 failed_permanent, 0 dead_lettered; 0 quarantined rows")
+  check 37.3 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+
+  # ---------------- SP-38 (kit isolation checks; the gate is in the SUMMARY) ----------------
+  log "SP-38: isolation checks"
+  n=(); r=PASS
+  if [ -n "${VERSIONS_FILE:-}" ] && [ -s "$VERSIONS_FILE" ]; then
+    grep -qE '^network [^ ]+_default internal=true$' "$VERSIONS_FILE" && n+=("launcher: $(grep -E '^network ' "$VERSIONS_FILE" | head -1) (it also refuses a merged compose configuration that publishes a host port)") || { r=FAIL; n+=("launcher versions.txt does not show an internal network"); }
+  else r="NOT RUN"; n+=("no launcher versions.txt (VERSIONS_FILE)"); fi
+  # Recorded, not judged: Docker may give an internal network a gateway; the launcher's internal=true is the fact checked.
+  if awk 'NR > 1 && $2 == "00000000" { f = 1 } END { exit !f }' /proc/net/route 2>/dev/null; then n+=("note: the runner's namespace lists a default route (traffic beyond the internal network is not forwarded)"); else n+=("no default route in the runner's network namespace"); fi
+  check 38.1 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+
+  n=(); r=PASS
+  while read -r line; do
+    p=${line%%:*}
+    [[ "$p" == t21-* || "$p" == api ]] || continue
+    [[ " ${line#*:} " == *" FDDP_ENVIRONMENT "* ]] && n+=("$p") || { r=FAIL; n+=("$p WITHOUT FDDP_ENVIRONMENT"); }
+  done < "$WORK/env-names.txt"
+  [ "$r" = PASS ] && n=("every FDDP process of the Task 21 phase started with FDDP_ENVIRONMENT=test (clean env -i; names recorded in env-names.txt): $(printf '%s ' "${n[@]}")")
+  check 38.2 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+
+  n=(); r=PASS
+  stop_term connwatch
+  if [ -s "$WORK/t21-connections.txt" ] && [ "$(sed -n 's/^#readable //p' "$WORK/t21-connections.txt")" -gt 0 ] 2>/dev/null; then
+    u=$(sed -n 's/^#unexpected //p' "$WORK/t21-connections.txt")
+    [ "$u" = 0 ] && n+=("connection watch over the whole Task 21 phase ($(sed -n 's/^#samples //p' "$WORK/t21-connections.txt") samples of /proc/net/tcp{,6}): 0 connections to anything but loopback and the stack's own containers") \
+      || { r=FAIL; n+=("$u unexpected remote connection(s) (t21-connections.txt)"); }
+  else r=FAIL; n+=("the connection watch produced no readable sample"); fi
+  [ "$uh" = 127.0.0.1 ] && [[ "$PDURL" == https://127.0.0.1:* ]] && n+=("the only provider endpoints configured are loopback (Slack url_host 127.0.0.1; PAGERDUTY_EVENTS_URL 127.0.0.1)") || { r=FAIL; n+=("a non-loopback provider endpoint is configured"); }
+  qeq "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD' AND last_result_code = 'egress_blocked'" 0 && n+=("no dispatch refused as egress_blocked") || { r=FAIL; n+=("egress_blocked dispatches"); }
+  nd=$(q "SELECT count(*) FROM notification_dispatches WHERE tenant_id = '$TD'")
+  t21_report
+  nr=$(( $(grep -c '^req ' "$WORK/t21-slack-requests.txt") + $(grep -c '^req ' "$WORK/t21-pagerduty-requests.txt") ))
+  nu=$(grep -h '^req ' "$WORK/t21-slack-requests.txt" "$WORK/t21-pagerduty-requests.txt" | grep -c ' known=false ' || true)
+  [ "$nu" = 0 ] && n+=("every one of the $nr delivery requests at the loopback receiver belongs to one of tenant D's $nd dispatches") || { r=FAIL; n+=("$nu requests not matching a tenant D dispatch"); }
+  [ "$r" = PASS ] && n=("${n[@]}" "(the clients' dial counters are in-process only: Tier L SP-39)")
+  check 38.3 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
+
+  q "SELECT encode(secret_ciphertext, 'hex') FROM notification_channels WHERE tenant_id = '$TD' AND secret_ciphertext IS NOT NULL" > "$PRIV/t21-ciphertexts.txt"
+  q "SELECT encode(secret_ciphertext, 'base64') FROM notification_channels WHERE tenant_id = '$TD' AND secret_ciphertext IS NOT NULL" >> "$PRIV/t21-ciphertexts.txt"
+  { printf '%s\n' "$SLACK_URL" "$SLACK_PATH" "$RK_D" "/services/"; cat "$PRIV/t21-ciphertexts.txt"; } | sed '/^$/d' > "$PRIV/t21-scan-patterns.txt"
+  T21_LOGS=$(for f in "$LOGS"/*.log; do case "${f##*/}" in oidc.log|receiver.log|untrusted-receiver.log|provider-receiver.log|conn-watch.log) ;; *) echo "$f" ;; esac; done)
+  hits=$(grep -lF -f "$PRIV/t21-scan-patterns.txt" $T21_LOGS 2>/dev/null | xargs -r -n1 basename | tr '\n' ' ')
+  if [ -z "$hits" ]; then check 38.4 PASS "$(wc -l < "$PRIV/t21-scan-patterns.txt") patterns (Slack URL and path, routing key, tenant D ciphertexts, '/services/') found in none of $(wc -w <<<"$T21_LOGS") service logs"
+  else check 38.4 FAIL "a Task 21 credential pattern (not shown) appears in: $hits"; fi
+  return 0
+}
+T21WHY=""
+t21 || { log "Task 21 phase stopped: $T21WHY"; t21_skip "Task 21 phase stopped before this check: $T21WHY"; }
+echo '{"delay_ms":0,"plans":{}}' > "$PCTL"
 
 # final snapshots for the evidence (counts only; no bodies, no recipients)
 q "SELECT channel_type||' '||status||' '||coalesce(last_result_code,'-')||' '||count(*) FROM notification_dispatches GROUP BY channel_type, status, last_result_code ORDER BY 1" > "$WORK/db-dispatch-status.txt" 2>&1

@@ -18,7 +18,7 @@ nothing in the repository is changed. Use **disposable** machines and stacks onl
 
    | Input | SHA-256 |
    |---|---|
-   | `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `5e262417…b5bf` |
+   | `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `79bf2821…857a` |
    | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299f…381d` |
    | `inputs/audit-real-infra-verification-kit.zip` | `db3d5f2d…d97b` |
 
@@ -27,7 +27,7 @@ nothing in the repository is changed. Use **disposable** machines and stacks onl
 | bash | PowerShell | What it does |
 |---|---|---|
 | `preflight` | `-Step Preflight` | Read-only checks: package hashes; local Docker engine 24 or later in Linux mode; Compose 2.24.4 or later; memory and disk; **no** `fddp-*` container and no `fddp-ae20` / `fddp-ns20` volume or network; the compose file extracted from the checkpoint ZIP (SHA-256 `3e34131f…`); and both merged configurations (no published host port, an internal network) |
-| `build` | `-Step Build` | `docker build -f runner/Dockerfile -t fddp-task20-runner:1 .`, which verifies `SHA256SUMS.txt`, the inputs and the 452-file checkpoint tree. Then it pulls postgres:16-alpine, timescale/timescaledb:2.15.2-pg16, apache/kafka:3.7.0, axllent/mailpit:v1.31.3 (and, with AE-79, builds MinIO from its official source: `work/minio-build.log`) and records the Mailpit digest |
+| `build` | `-Step Build` | `docker build -f runner/Dockerfile -t fddp-task20-runner:1 .`, which verifies `SHA256SUMS.txt`, the inputs and the 468-file checkpoint tree. Then it pulls postgres:16-alpine, timescale/timescaledb:2.15.2-pg16, apache/kafka:3.7.0, axllent/mailpit:v1.31.3 (and, with AE-79, builds MinIO from its official source: `work/minio-build.log`) and records the Mailpit digest |
 | `run-a` | `-Step RunA` | Fresh `fddp-ae20` → runner `run-a` → `down -v` |
 | `run-b` | `-Step RunB` | Fresh `fddp-ns20` → runner `run-b` → `down -v`; computes NS-86 |
 | `all` | *(default)* | preflight, build, run-a, run-b |
@@ -70,8 +70,9 @@ nothing in the repository is changed. Use **disposable** machines and stacks onl
 - It then runs `kit/notification-real-infra-verification-kit/verify-notification-real-infra.sh` (NS-81 to NS-85, S-1 to S-6), which:
   - generates the run's CA and certificates in tmpfs;
   - writes Mailpit's key pair into the `fddp-ns20_mailpit-tls` volume, which Mailpit waits for before it starts;
-  - creates `nt_realinfra_<epoch>` with all 20 migrations.
-- NS-86 = NS-81 to NS-85 PASS and AE-55 PASS (Run A).
+  - creates `nt_realinfra_<epoch>` with every migration in the checkpoint (23 in r13);
+  - r13: then runs Task 21 Tier R (SP-35 to SP-38) on its own tenant against a loopback Slack/PagerDuty contract receiver (never the real providers), including a second broker outage.
+- NS-86 = NS-81 to NS-85 PASS and AE-55 PASS (Run A). Task 21 results never change NS-86 or the exit code; SP-38 = SP-35 to SP-37 PASS, NS-86 PASS and the isolation checks PASS.
 
 **Results count only in REAL INFRASTRUCTURE mode.** The launcher records
 each container's image and IP address in `versions.txt`. The runner checks
@@ -87,7 +88,8 @@ those containers of this project. If not, the mode is "UNVERIFIED STACK
 - NS-81 to NS-85, with every sub-check;
 - AE-55, with its source;
 - S-1 to S-6;
-- AE-79.
+- AE-79;
+- r13: Task 21 Tier R — SP-38, SP-35 to SP-37 and the isolation checks SP-38i (reported separately).
 
 `summary.json` has the same content. Behind every line is evidence in `run-b/container-out/notification-kit/`. The kit README lists the files.
 

@@ -53,6 +53,7 @@
 //	json-get <file> <dotted.key>            value of one JSON field
 //	json-keys <file> <dotted.key|.>         sorted keys of one JSON object
 //	kfake <host:port>                       in-memory broker: KIT SELF-TEST ONLY
+//	provider-receiver, provider-report, conn-watch: r13, Task 21 Tier R (see provider.go)
 //
 // Nothing here prints a secret, a token, a code, a recipient or a key.
 package main
@@ -192,6 +193,15 @@ func main() {
 	case "kfake":
 		need(a, 1, "kfake <host:port>")
 		runKfake(a[0])
+	case "provider-receiver": // r13, Task 21 Tier R (provider.go)
+		need(a, 5, "provider-receiver <addr> <cert> <key> <requests.jsonl> <control.json>")
+		providerReceiver(a[0], a[1], a[2], a[3], a[4])
+	case "provider-report":
+		need(a, 5, "provider-report <requests.jsonl> <slack|pagerduty> <expect-file> <sentinels-file> <routing-key-file|->")
+		providerReport(a[0], a[1], a[2], a[3], a[4])
+	case "conn-watch":
+		need(a, 1, "conn-watch <out-file> <allowed-host>...")
+		connWatch(a[0], a[1:])
 	default:
 		die("unknown command %q", os.Args[1])
 	}
