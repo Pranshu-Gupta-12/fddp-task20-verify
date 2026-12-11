@@ -115,17 +115,16 @@ jobs:
         run: |
           docker rm -f fddp-harness-redis >/dev/null 2>&1 || true
           docker compose -f "$REPO/tools/local-dev-stack/docker-compose.yml" down -v >/dev/null 2>&1 || true
-      - name: Upload results
+      # R-77 (r12): copy what is uploaded into its own folder, redact every
+      # password this job uses with the package's runner/sanitize.py, and write
+      # sanitize-report.txt. Only that folder is uploaded.
+      - name: Sanitize results (R-77)
+        if: always()
+        run: python3 -I tasks0-18/sanitize-results.py "$OUT" "$RUNNER_TEMP/tasks0-18-upload" "$REPO"
+      - name: Upload sanitized results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: fddp-tasks0-18-results
-          path: |
-            ${{ runner.temp }}/tasks0-18-out/RESULTS.md
-            ${{ runner.temp }}/tasks0-18-out/results.json
-            ${{ runner.temp }}/tasks0-18-out/steps.tsv
-            ${{ runner.temp }}/tasks0-18-out/logs/
-            ${{ runner.temp }}/tasks0-18-out/go/
-            ${{ runner.temp }}/tasks0-18-out/py/
-            ${{ runner.temp }}/tasks0-18-out/ts/
+          path: ${{ runner.temp }}/tasks0-18-upload/
           retention-days: 30

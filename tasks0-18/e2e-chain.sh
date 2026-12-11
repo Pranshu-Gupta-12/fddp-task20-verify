@@ -87,6 +87,7 @@ A=$(q "SELECT gen_random_uuid()"); B=$(q "SELECT gen_random_uuid()")
 MA=$(q "SELECT gen_random_uuid()"); VA=$(q "SELECT gen_random_uuid()")
 MB=$(q "SELECT gen_random_uuid()"); VB=$(q "SELECT gen_random_uuid()")
 KEY="e2e-$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+( umask 077; printf '%s' "$KEY" > "$W/.api-key" )  # r12: for sanitize-results.py (R-77); work dir is never uploaded
 HASH=$(printf '%s' "$KEY" | sha256sum | cut -d' ' -f1)
 SCHEMA='{"x":"number","c":"string","flag":"boolean","emb":"number-array"}'
 q "INSERT INTO tenants (id,name,tier,region) VALUES ('$A','e2e-a','free','eu'),('$B','e2e-b','free','eu');

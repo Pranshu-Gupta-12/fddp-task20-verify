@@ -8,6 +8,7 @@
 #   <out>/py/junit.xml         pytest results (drift-engine)
 #   <out>/py/stats-junit.xml   pytest results (r8: workers/baseline-stats-worker)
 #   <out>/ts/vitest.json       Vitest results (web-dashboard)
+# The workflow uploads a sanitized copy of these (sanitize-results.py, R-77), never <out> itself.
 # Based on the Task 19 package's 06_regression scripts (the recipe behind the
 # 2026-11-04 run: 1,024 PASS / 0 FAIL / 0 SKIP), with the dev stack in place of
 # pg_createcluster. Go tests use franz-go's in-process kfake and an S3 fake by
