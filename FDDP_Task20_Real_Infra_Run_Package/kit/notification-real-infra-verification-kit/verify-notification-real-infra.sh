@@ -850,15 +850,16 @@ t21() {
   qeq "SELECT count(*) FROM alert_event_outbox WHERE tenant_id = '$TD' AND published_at IS NOT NULL" 1 || { r=FAIL; n+=("tenant D alert events published: $(q "SELECT count(*) FROM alert_event_outbox WHERE tenant_id = '$TD' AND published_at IS NOT NULL")"); }
   qeq "SELECT count(*) FROM notification_outbox WHERE tenant_id = '$TD' AND published_at IS NULL" 0 || { r=FAIL; n+=("unpublished tenant D outbox rows"); }
   "$NS" consume-dispatch "$KAFKA" 60 > "$WORK/t21-dispatch-35.txt"
-  for x in $(q "SELECT event_id FROM notification_outbox WHERE tenant_id = '$TD' ORDER BY seq"); do
+  # r14: the record's channel type must equal its dispatch's (SLACK / PAGERDUTY, SP-13).
+  while read -r x ct; do
     L=$(grep " event_id=$x " "$WORK/t21-dispatch-35.txt" | head -1)
     [ -n "$L" ] || { r=FAIL; n+=("outbox event $x not on notifications.dispatch"); continue; }
-    for want in decode_ok=true key_ok=true eid_ok=true ids_only=true; do [[ "$L" == *" $want "* ]] || { r=FAIL; n+=("event $x: not $want"); }; done
-  done
+    for want in decode_ok=true key_ok=true eid_ok=true ids_only=true "type=$ct"; do [[ " $L " == *" $want "* ]] || { r=FAIL; n+=("event $x: not $want"); }; done
+  done < <(q "SELECT o.event_id||' '||d.channel_type FROM notification_outbox o JOIN notification_dispatches d ON d.id = o.notification_id WHERE o.tenant_id = '$TD' ORDER BY o.seq")
   waitfor 60 "router and dispatch lag 0" bash -c "[ \"\$('$NS' group-lag '$KAFKA' notification-router alerts.triggered)\" = lag=0 ] && [ \"\$('$NS' group-lag '$KAFKA' notification-dispatch notifications.dispatch)\" = lag=0 ]"
   l1=$(lag_dispatch); l2=$("$NS" group-lag "$KAFKA" notification-router alerts.triggered)
   [ "$l1" = lag=0 ] && [ "$l2" = lag=0 ] || { r=FAIL; n+=("notification-dispatch $l1, notification-router $l2"); }
-  [ "$r" = PASS ] && n=("the alert event went through the real alerts.triggered (published_at set) and both dispatches through the real notifications.dispatch (key, event id and ids-only checks); notification-router $l2; notification-dispatch $l1")
+  [ "$r" = PASS ] && n=("the alert event went through the real alerts.triggered (published_at set) and both dispatches through the real notifications.dispatch (key, event id, ids-only and channel-type checks: SLACK and PAGERDUTY); notification-router $l2; notification-dispatch $l1")
   check 35.4 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
 
   # ---------------- SP-36 ----------------

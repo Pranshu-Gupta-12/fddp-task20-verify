@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r14 (2026-12-11):** kit fix after run #13 (see `CHANGELOG_r14.md`): `nskit consume-dispatch` accepts Task 21's SLACK and PAGERDUTY channel types in its ids-only rule and prints them; Tier R check 35.4 also requires each record's type to equal its dispatch's. Product and checkpoint unchanged (r13).
+
 > **r13 (2026-12-11):** Task 21 (Slack and PagerDuty channels, ADR-0011, migration 0023) ported onto r11 (owner decisions D1-D7, see `CHANGELOG_r13.md`). The Run B kit now also runs the Task 21 Tier R criteria SP-35 to SP-38 on its own tenant after every Task 20 check, against a loopback Slack/PagerDuty contract receiver (never the real providers); `summarize.py` reports them separately (never NS-86 or the exit code). The checkpoint tree is now 468 files.
 
 > **r11 (2026-12-10):** the owner's decisions on review-pack sections A-G (see `CHANGELOG_r11.md`): ADR-0007, ADR-0008 and ADR-0009 Accepted; migrations 0018-0022 approved for deployment (approval only; recorded in the db-schema README's Deployment approval table); Task 19/20 documentation brought up to date. Documentation only; the tree is still 452 files.

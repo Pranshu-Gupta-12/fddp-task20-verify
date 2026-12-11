@@ -913,7 +913,9 @@ func consumeDispatch(bs string, timeout int) {
 			idsOnly := unknown == 0 && uuidRE.MatchString(e.GetNotificationId()) && uuidRE.MatchString(e.GetAlertId()) &&
 				uuidRE.MatchString(e.GetNotificationChannelId()) && uuidRE.MatchString(md.GetEventId()) && uuidRE.MatchString(md.GetTenantId()) &&
 				traceRE.MatchString(md.GetTraceId()) && e.GetAttemptNumber() >= 1 && e.GetAttemptNumber() <= 8 &&
-				(e.GetChannelType() == ev.NotificationChannelType_NOTIFICATION_CHANNEL_TYPE_EMAIL || e.GetChannelType() == ev.NotificationChannelType_NOTIFICATION_CHANNEL_TYPE_WEBHOOK)
+				(e.GetChannelType() == ev.NotificationChannelType_NOTIFICATION_CHANNEL_TYPE_EMAIL || e.GetChannelType() == ev.NotificationChannelType_NOTIFICATION_CHANNEL_TYPE_WEBHOOK ||
+					// r14: Task 21's two channel types (SP-13); the kit checks each record's type against its dispatch.
+					e.GetChannelType() == ev.NotificationChannelType_NOTIFICATION_CHANNEL_TYPE_SLACK || e.GetChannelType() == ev.NotificationChannelType_NOTIFICATION_CHANNEL_TYPE_PAGERDUTY)
 			keyOK := string(r.Key) == string(delivery.DispatchRecordKey(md.GetTenantId(), e.GetNotificationChannelId()))
 			eidOK := strings.EqualFold(md.GetEventId(), delivery.DispatchEventID(e.GetNotificationId(), int(e.GetAttemptNumber())))
 			typ := "other"
@@ -922,6 +924,10 @@ func consumeDispatch(bs string, timeout int) {
 				typ = "email"
 			case ev.NotificationChannelType_NOTIFICATION_CHANNEL_TYPE_WEBHOOK:
 				typ = "webhook"
+			case ev.NotificationChannelType_NOTIFICATION_CHANNEL_TYPE_SLACK:
+				typ = "slack"
+			case ev.NotificationChannelType_NOTIFICATION_CHANNEL_TYPE_PAGERDUTY:
+				typ = "pagerduty"
 			}
 			lines = append(lines, fmt.Sprintf("rec p=%d o=%d decode_ok=true key_ok=%t eid_ok=%t ids_only=%t unknown_fields=%d bytes=%d event_id=%s nid=%s alert=%s channel=%s tenant=%s type=%s attempt=%d",
 				r.Partition, r.Offset, keyOK, eidOK, idsOnly, unknown, len(r.Value), md.GetEventId(), e.GetNotificationId(), e.GetAlertId(),
