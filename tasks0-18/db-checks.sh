@@ -200,7 +200,9 @@ case "$ID" in
                WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('fddp_gateway', c.oid, p)")" "tenants:SELECT"
     want "$(q "SELECT count(*) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
                WHERE c.relnamespace = 'public'::regnamespace AND a.attacl::text LIKE '%fddp_gateway=%'")" 0
-    want "$(q "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'S' AND has_sequence_privilege('fddp_gateway', oid, 'USAGE')")" 0
+    # r20: CASE keeps has_sequence_privilege off non-sequences (the planner may evaluate it before the filters)
+    want "$(q "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'S'
+                 AND CASE WHEN relkind = 'S' THEN has_sequence_privilege('fddp_gateway', oid, 'USAGE') ELSE false END")" 0
     want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc
                WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('fddp_gateway', oid, 'EXECUTE')")" lookup_api_key_by_hash
     as() { PGUSER=fddp_gateway PGPASSWORD=fddp_gateway_local_only psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }

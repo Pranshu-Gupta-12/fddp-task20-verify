@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r20 (2026-12-12):** run #19 fixes for Task 23 (see `CHANGELOG_r20.md`): Envoy answers the contract-only operations 501 itself (a 5xx from the auth service means 'auth service failed' to Envoy); test and harness fixes. The verification kits do not use the gateway. The checkpoint tree is still 493 files.
+
 > **r19 (2026-12-12):** Task 23, the API Gateway (see `CHANGELOG_r19.md`, ADR-0013): Envoy plus a Go auth service in `apps/api-gateway`, and migration 0025 (the gateway's login, not approved for deployment). The verification kits do not use the gateway. The checkpoint tree is now 493 files.
 
 > **r18 (2026-12-12):** documentation only (see `CHANGELOG_r18.md`): Task 22 complete, ADR-0012 Accepted, migrations 0024 and timeseries 0004 approved for deployment (approval only). The checkpoint tree is still 478 files.
@@ -51,7 +53,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `6b7c8ad384de067efa553c080d4d8e536804fdcdccb6f20f59c6eaf6cf0c0ec7` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `63645e3c6b4fd741cc05044f999fb727cb6200145fcdd210d55bdc63aae4cd78` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `db3d5f2d58f2ae7f9b263ed817c21c1ce1c623aea1fc48ffaded7a423a1cd97b` | Task 19 audit kit, **unchanged** (optional AE-79 only) |
 
