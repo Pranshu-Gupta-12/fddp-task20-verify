@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r15 (2026-12-12):** documentation only (see `CHANGELOG_r15.md`): the owner's Task 21 decisions (SP-28 accepted; ADR-0011 Accepted; migration 0023 approved for deployment; Task 21 complete) recorded in 7 Markdown files of the checkpoint. The tree is still 468 files.
+
 > **r14 (2026-12-11):** kit fix after run #13 (see `CHANGELOG_r14.md`): `nskit consume-dispatch` accepts Task 21's SLACK and PAGERDUTY channel types in its ids-only rule and prints them; Tier R check 35.4 also requires each record's type to equal its dispatch's. Product and checkpoint unchanged (r13).
 
 > **r13 (2026-12-11):** Task 21 (Slack and PagerDuty channels, ADR-0011, migration 0023) ported onto r11 (owner decisions D1-D7, see `CHANGELOG_r13.md`). The Run B kit now also runs the Task 21 Tier R criteria SP-35 to SP-38 on its own tenant after every Task 20 check, against a loopback Slack/PagerDuty contract receiver (never the real providers); `summarize.py` reports them separately (never NS-86 or the exit code). The checkpoint tree is now 468 files.
@@ -41,7 +43,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `79bf2821039558fe44a3f98318a358da830326bbf4a5ffd9da612a629e12857a` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `3076d36705a32f8781d0020c92217a5fdbdab1890623b5fc5e723a71c9e9cc6f` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `db3d5f2d58f2ae7f9b263ed817c21c1ce1c623aea1fc48ffaded7a423a1cd97b` | Task 19 audit kit, **unchanged** (optional AE-79 only) |
 

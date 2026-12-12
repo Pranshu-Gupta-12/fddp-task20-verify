@@ -4,6 +4,8 @@ Source: the approved scope `docs/architecture/Task_21_Scope_Proposal.md` (revisi
 
 Owner decisions 2026-12-11 (scope note `FDDP_Task21_Port\TASK21_PORT_SCOPE.md`): D1 the proposal's migration `0021` and ADR-0010 are `0023` and ADR-0011; D2 the proposal stays byte-identical and is excluded from docs lint; D3 the port onto r11 (r13) is the re-baseline, E-1 met; D4 GovSlack stays refused; D5 Tier R runs in the extended Task 20 Run B kit; D6 SP-X-S / SP-X-P (real Slack / PagerDuty smoke) stay **BLOCKED** and are not rows here; D7 this checklist.
 
+Owner decisions 2026-12-12 (review pack section T): **SP-28 ACCEPT as is** (change scope with the recorded deviations); **T21-01 ADR-0011 Accepted**; **T21-02 migration `0023` approved for deployment** (approval only); **T21-03 Task 21 complete** (proposal §17; Tier L and Tier R SP-35 to SP-38 PASS in run #14; not provider-verified).
+
 Tier R rows (`job:tier-r-SP-3x`) read the Task 20 job's Run B `summary.json` (r13 kit): contract receivers on the runner's loopback, never the real providers. They are never Slack or PagerDuty verification.
 
 | ID | Requirement | Check | Needs | Source |
