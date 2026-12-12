@@ -155,10 +155,13 @@ case "$ID" in
       want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'notification_quarantine'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('$r', 'notification_quarantine', attname, 'SELECT')")" kafka_offset,kafka_partition,record_sha256,topic
     done
     want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'alert_engine_quarantine'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_alert_engine', 'alert_engine_quarantine', attname, 'SELECT')")" kafka_offset,kafka_partition,record_sha256,topic
+    # alert_rules UPDATE only on tenant_id (lock-only) for the evaluator's rule lock (r17)
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'alert_rules'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_alert_engine', 'alert_rules', attname, 'UPDATE')")" tenant_id
     # functions: the API-key lookup only for the three API-key services
     want "$(q "SELECT string_agg(r, ' ' ORDER BY r) FROM unnest(string_to_array('$ROLES24', ' ')) r WHERE has_function_privilege(r, 'lookup_api_key_by_hash(text)', 'EXECUTE')")" "fddp_ingestion fddp_query fddp_registry"
-    # fddp_app unchanged (owner decision H2)
-    want "$(q "SELECT bool_and(has_table_privilege('fddp_app', t, 'SELECT') AND has_table_privilege('fddp_app', t, 'INSERT') AND has_table_privilege('fddp_app', t, 'UPDATE') AND has_table_privilege('fddp_app', t, 'DELETE')) FROM unnest(string_to_array('$TABLES', ' ')) t")" t ;;
+    # fddp_app unchanged (owner decision H2): SELECT on all 11 base tables; INSERT/UPDATE/DELETE on all but
+    # audit_log_pointers, which 0017 made append-only for runtime roles (r17: corrected expectation)
+    want "$(q "SELECT bool_and(has_table_privilege('fddp_app', t, 'SELECT') AND (t = 'audit_log_pointers' OR (has_table_privilege('fddp_app', t, 'INSERT') AND has_table_privilege('fddp_app', t, 'UPDATE') AND has_table_privilege('fddp_app', t, 'DELETE')))) FROM unnest(string_to_array('$TABLES', ' ')) t")" t ;;
   db-0024-login-probes)  # Task 22: each login logs in, is refused outside its grants, reads its own table under a tenant
     as() { local r=$1; shift; PGUSER=$r PGPASSWORD="${r}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
     T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'h22-probe', 'standard', 'us-east-1') RETURNING id")

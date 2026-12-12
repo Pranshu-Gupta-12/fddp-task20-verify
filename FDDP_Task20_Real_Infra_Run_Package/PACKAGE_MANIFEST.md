@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r17 (2026-12-12):** run #16 fixes (see `CHANGELOG_r17.md`): migration 0024 also grants the alert-engine evaluator `UPDATE (tenant_id)` on alert_rules (lock-only, for its rule lock); three test fixes. The verification kits keep using fddp_app (unchanged). The checkpoint tree is now 478 files.
+
 > **r16 (2026-12-12):** Task 22, database hardening H-1 (see `CHANGELOG_r16.md`, ADR-0012): one database login per service (migration 0024) and the stream worker's tenant-checking write functions (timeseries 0004). The verification kits keep using fddp_app (unchanged). The checkpoint tree is now 478 files.
 
 > **r15 (2026-12-12):** documentation only (see `CHANGELOG_r15.md`): the owner's Task 21 decisions (SP-28 accepted; ADR-0011 Accepted; migration 0023 approved for deployment; Task 21 complete) recorded in 7 Markdown files of the checkpoint. The tree is still 468 files.
@@ -45,7 +47,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `1d57a0f420150cd8f0d3b660f5f0a0a6cc486537bd91ee7534e280794d0274f0` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `4b7294790553d48cd82a661eb1723710de9fd043484a65e721e2b4e7c89fd392` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `db3d5f2d58f2ae7f9b263ed817c21c1ce1c623aea1fc48ffaded7a423a1cd97b` | Task 19 audit kit, **unchanged** (optional AE-79 only) |
 
