@@ -56,7 +56,20 @@ module_env() {  # per-module overrides, as in 06_regression
       export TEST_REDIS_ADDR=localhost:6479 REDIS_ADDR=localhost:6479 REDIS_PASSWORD=
       export TEST_POSTGRES_OWNER_DSN="postgres://fddp_dev:fddp_dev_local_only@localhost:5432/fddp_go_test?sslmode=disable"
       export TEST_POSTGRES_APP_DSN="postgres://fddp_app:fddp_app_local_only@localhost:5432/fddp_go_test?sslmode=disable" ;;
-    apps/query-service) export TIMESCALE_USER=fddp_metrics_reader TIMESCALE_PASSWORD=fddp_metrics_reader_local_only ;;
+    apps/query-service) export TIMESCALE_USER=fddp_metrics_reader TIMESCALE_PASSWORD=fddp_metrics_reader_local_only
+      export POSTGRES_SERVICE_USER=fddp_query POSTGRES_SERVICE_PASSWORD=fddp_query_local_only ;;
+    # Task 22 (migration 0024): the code under test logs in as the service's own
+    # login. Suites that seed fixtures through the app pool keep POSTGRES_USER=fddp_app
+    # (legacy login, unchanged) and get the service login as POSTGRES_SERVICE_*;
+    # suites that seed as the owner simply run as the service login.
+    apps/model-registry-service) export POSTGRES_SERVICE_USER=fddp_registry POSTGRES_SERVICE_PASSWORD=fddp_registry_local_only ;;
+    apps/ingestion-service) export POSTGRES_SERVICE_USER=fddp_ingestion POSTGRES_SERVICE_PASSWORD=fddp_ingestion_local_only ;;
+    apps/baseline-service) export POSTGRES_SERVICE_USER=fddp_baseline POSTGRES_SERVICE_PASSWORD=fddp_baseline_local_only ;;
+    apps/alert-rule-service) export POSTGRES_SERVICE_USER=fddp_alert_rules POSTGRES_SERVICE_PASSWORD=fddp_alert_rules_local_only ;;
+    workers/stream-worker) export POSTGRES_SERVICE_USER=fddp_stream POSTGRES_SERVICE_PASSWORD=fddp_stream_local_only TIMESCALE_OWNER_PASSWORD=fddp_dev_local_only ;;
+    apps/notification-service) export POSTGRES_USER=fddp_notification POSTGRES_PASSWORD=fddp_notification_local_only ;;
+    workers/alert-engine) export POSTGRES_USER=fddp_alert_engine POSTGRES_PASSWORD=fddp_alert_engine_local_only ;;
+    workers/notification-dispatch-worker) export POSTGRES_USER=fddp_dispatch POSTGRES_PASSWORD=fddp_dispatch_local_only ;;
   esac
 }
 
@@ -111,9 +124,17 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
   PG -d fddp -c "ALTER ROLE fddp_app PASSWORD 'fddp_app_local_only'" -c "ALTER ROLE fddp_audit_relay PASSWORD 'fddp_audit_relay_local_only'" \
      -c "ALTER ROLE fddp_audit_writer PASSWORD 'fddp_audit_writer_local_only'" -c "ALTER ROLE fddp_alert_relay PASSWORD 'fddp_alert_relay_local_only'"      -c "ALTER ROLE fddp_baseline_stats PASSWORD 'fddp_baseline_stats_local_only'" -c "ALTER ROLE fddp_archive_retention PASSWORD 'fddp_archive_retention_local_only'" &&
   PGPASSWORD=fddp_dev_local_only psql -X -q -h localhost -p 5433 -U fddp_dev -d fddp_metrics \
-     -c "ALTER ROLE fddp_metrics_app PASSWORD 'fddp_metrics_app_local_only'" -c "ALTER ROLE fddp_metrics_reader PASSWORD 'fddp_metrics_reader_local_only'"
+     -c "ALTER ROLE fddp_metrics_app PASSWORD 'fddp_metrics_app_local_only'" -c "ALTER ROLE fddp_metrics_reader PASSWORD 'fddp_metrics_reader_local_only'" &&
+  # Task 22 (migration 0024): the nine service logins (role passwords are cluster-wide).
+  for r in fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream; do
+    PG -d fddp -c "ALTER ROLE $r PASSWORD '${r}_local_only'" || return 1
+  done
 }
 step harness-roles role_passwords
+# Task 22 checks that need the role passwords (and, for ts-0004, the TSDB migrations).
+for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer; do
+  step "$c" bash "$H/db-checks.sh" "$c" "$R"
+done
 go_env  # from here on: the Go suites' environment (06_regression/env.sh, dev-stack ports)
 
 # ---- 3. Python venv (drift engine, validators) ----

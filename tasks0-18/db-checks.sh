@@ -12,6 +12,7 @@ app() { PGUSER=fddp_app PGPASSWORD=fddp_app_local_only psql -X -q -v ON_ERROR_ST
 want() { [ "$1" = "$2" ] || { echo "expected [$2], got [$1]"; exit 1; }; }
 TABLES="tenants users models model_versions baselines alert_rules alerts notification_channels api_keys audit_log_pointers usage_counters"
 NMIG=$(find "$R/packages/db-schema/migrations" -maxdepth 1 -name '*.sql' | wc -l)
+ROLES24="fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream"  # Task 22, migration 0024
 
 case "$ID" in
   db-migrate-all)
@@ -114,6 +115,85 @@ case "$ID" in
     want "$(q "SELECT has_table_privilege('fddp_baseline_stats','baselines','INSERT') OR has_table_privilege('fddp_baseline_stats','baselines','DELETE') OR has_table_privilege('fddp_baseline_stats','tenants','SELECT')")" f
     want "$(q "SELECT has_column_privilege('fddp_baseline_stats','baselines','computed_stats','UPDATE') AND NOT has_column_privilege('fddp_baseline_stats','baselines','reference_pointer','UPDATE') AND NOT has_column_privilege('fddp_baseline_stats','baselines','tenant_id','UPDATE')")" t
     want "$(q "SELECT count(*) FROM pg_proc WHERE proname IN ('list_baselines_pending_stats','list_retention_policies') AND prosecdef")" 2 ;;
+  db-0024-roles)  # Task 22: the nine service logins, safe and unprivileged as roles
+    for r in $ROLES24; do
+      want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$r'")" t
+      want "$(q "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname='$r'")" 0
+      want "$(q "SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname='$r'")" 0
+    done ;;
+  db-0024-grant-matrix)  # Task 22: exactly the grants ADR-0012 lists, nothing more
+    got=$(q "SELECT string_agg(x, ' ' ORDER BY x) FROM (
+      SELECT r||':'||c.relname||':'||p AS x FROM unnest(string_to_array('$ROLES24', ' ')) r, pg_class c,
+             unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege(r, c.oid, p)) z")
+    exp=$(printf '%s\n' \
+      fddp_registry:tenants:SELECT fddp_registry:models:SELECT fddp_registry:models:INSERT fddp_registry:model_versions:SELECT \
+      fddp_registry:model_versions:INSERT fddp_registry:model_versions:UPDATE fddp_registry:audit_outbox:INSERT \
+      fddp_ingestion:tenants:SELECT fddp_ingestion:model_versions:SELECT \
+      fddp_baseline:tenants:SELECT fddp_baseline:baselines:SELECT fddp_baseline:baselines:INSERT fddp_baseline:model_versions:SELECT fddp_baseline:audit_outbox:INSERT \
+      fddp_query:tenants:SELECT fddp_query:model_versions:SELECT \
+      fddp_alert_rules:tenants:SELECT fddp_alert_rules:alert_rules:SELECT fddp_alert_rules:alert_rules:INSERT fddp_alert_rules:alert_rules:UPDATE \
+      fddp_alert_rules:alert_rules:DELETE fddp_alert_rules:model_versions:SELECT fddp_alert_rules:audit_outbox:INSERT \
+      fddp_notification:tenants:SELECT fddp_notification:notification_channels:SELECT fddp_notification:notification_channels:INSERT \
+      fddp_notification:notification_channels:UPDATE fddp_notification:notification_dispatches:SELECT fddp_notification:notification_dispatches:INSERT \
+      fddp_notification:notification_dispatches:UPDATE fddp_notification:alerts:SELECT fddp_notification:audit_outbox:INSERT \
+      fddp_notification:notification_outbox:INSERT fddp_notification:notification_quarantine:INSERT \
+      fddp_alert_engine:alert_rules:SELECT fddp_alert_engine:model_versions:SELECT fddp_alert_engine:alerts:SELECT fddp_alert_engine:alerts:INSERT \
+      fddp_alert_engine:alerts:UPDATE fddp_alert_engine:alert_rule_evaluations:SELECT fddp_alert_engine:alert_rule_evaluations:INSERT \
+      fddp_alert_engine:alert_rule_evaluations:UPDATE fddp_alert_engine:alert_event_outbox:INSERT fddp_alert_engine:alert_engine_quarantine:INSERT \
+      fddp_alert_engine:audit_outbox:INSERT \
+      fddp_dispatch:notification_dispatches:SELECT fddp_dispatch:notification_dispatches:UPDATE fddp_dispatch:notification_channels:SELECT \
+      fddp_dispatch:notification_outbox:INSERT fddp_dispatch:notification_quarantine:INSERT \
+      fddp_stream:baselines:SELECT | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')
+    got=$(printf '%s\n' $got | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')
+    [ "$got" = "$exp" ] || { echo "grant matrix differs"; diff <(tr ' ' '\n' <<<"$exp") <(tr ' ' '\n' <<<"$got"); exit 1; }
+    # column-level: model_versions UPDATE only on tenant_id (lock-only) for baseline and alert rules
+    for r in fddp_baseline fddp_alert_rules; do
+      want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'model_versions'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('$r', 'model_versions', attname, 'UPDATE')")" tenant_id
+    done
+    for r in fddp_notification fddp_dispatch; do
+      want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'notification_quarantine'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('$r', 'notification_quarantine', attname, 'SELECT')")" kafka_offset,kafka_partition,record_sha256,topic
+    done
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'alert_engine_quarantine'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_alert_engine', 'alert_engine_quarantine', attname, 'SELECT')")" kafka_offset,kafka_partition,record_sha256,topic
+    # functions: the API-key lookup only for the three API-key services
+    want "$(q "SELECT string_agg(r, ' ' ORDER BY r) FROM unnest(string_to_array('$ROLES24', ' ')) r WHERE has_function_privilege(r, 'lookup_api_key_by_hash(text)', 'EXECUTE')")" "fddp_ingestion fddp_query fddp_registry"
+    # fddp_app unchanged (owner decision H2)
+    want "$(q "SELECT bool_and(has_table_privilege('fddp_app', t, 'SELECT') AND has_table_privilege('fddp_app', t, 'INSERT') AND has_table_privilege('fddp_app', t, 'UPDATE') AND has_table_privilege('fddp_app', t, 'DELETE')) FROM unnest(string_to_array('$TABLES', ' ')) t")" t ;;
+  db-0024-login-probes)  # Task 22: each login logs in, is refused outside its grants, reads its own table under a tenant
+    as() { local r=$1; shift; PGUSER=$r PGPASSWORD="${r}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'h22-probe', 'standard', 'us-east-1') RETURNING id")
+    for r in $ROLES24; do
+      want "$(as "$r" -c 'SELECT current_user')" "$r"
+      if as "$r" -c "SELECT 1 FROM api_keys LIMIT 1" >/dev/null 2>&1; then echo "$r can read api_keys"; exit 1; fi
+      if as "$r" -c "BEGIN; SET LOCAL app.tenant_id = '$T'; DELETE FROM tenants WHERE id = '$T'; COMMIT;" >/dev/null 2>&1; then echo "$r can delete tenants"; exit 1; fi
+    done
+    for rt in fddp_registry:models fddp_ingestion:model_versions fddp_baseline:baselines fddp_query:model_versions fddp_alert_rules:alert_rules \
+              fddp_notification:notification_channels fddp_alert_engine:alerts fddp_dispatch:notification_dispatches fddp_stream:baselines; do
+      want "$(as "${rt%%:*}" -c "BEGIN; SET LOCAL app.tenant_id = '$T'; SELECT count(*) FROM ${rt#*:}; COMMIT;" | grep -E '^[0-9]+$')" 0
+    done
+    q "DELETE FROM tenants WHERE id = '$T'" >/dev/null ;;
+  db-0024-fail-closed)  # Task 22: an unsafe pre-existing login stops 0024 before any change
+    S=h22_failclosed_$$
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    restore() { q "ALTER ROLE fddp_stream NOCREATEDB" >/dev/null; q "DROP DATABASE IF EXISTS $S" >/dev/null; }
+    trap restore EXIT
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0024_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    before=$(PGDATABASE=$S q "SELECT count(*) FROM pg_policy")
+    q "ALTER ROLE fddp_stream CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0024_per_service_roles.sql >/tmp/h22-fc.log 2>&1; then
+      echo "0024 applied despite an unsafe fddp_stream"; exit 1; fi
+    grep -q "fddp_stream exists with an unsafe attribute" /tmp/h22-fc.log || { echo "unexpected error: $(tail -2 /tmp/h22-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT count(*) FROM pg_policy")" "$before"
+    want "$(PGDATABASE=$S q "SELECT has_table_privilege('fddp_stream', 'baselines', 'SELECT')")" f ;;
+  ts-0004-writer)  # Task 22: the metrics writer reaches drift_metrics only through the stream functions
+    tq() { PGPORT=5433 PGDATABASE=fddp_metrics q "$1"; }
+    want "$(tq "SELECT has_table_privilege('fddp_metrics_app','drift_metrics','SELECT') OR has_table_privilege('fddp_metrics_app','drift_metrics','INSERT') OR has_table_privilege('fddp_metrics_app','drift_metrics','UPDATE') OR has_table_privilege('fddp_metrics_app','drift_metrics','DELETE')")" f
+    want "$(tq "SELECT count(*) FROM show_chunks('drift_metrics') c WHERE has_table_privilege('fddp_metrics_app', c, 'SELECT') OR has_table_privilege('fddp_metrics_app', c, 'INSERT') OR has_table_privilege('fddp_metrics_app', c, 'UPDATE')")" 0
+    want "$(tq "SELECT count(*) FROM pg_proc WHERE proname IN ('metrics_stream_window_exists','metrics_stream_window_rows','metrics_stream_upsert') AND prosecdef AND has_function_privilege('fddp_metrics_app', oid, 'EXECUTE')")" 3
+    want "$(tq "SELECT has_function_privilege('fddp_metrics_reader','metrics_stream_upsert(uuid,uuid,text,text,timestamptz,timestamptz,double precision,bigint)','EXECUTE')")" f ;;
   ts-migrate)
     (cd "$R" && TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_USER=fddp_dev TIMESCALE_PASSWORD=fddp_dev_local_only TIMESCALE_DB=fddp_metrics bash packages/db-schema/timeseries/migrate.sh)
     want "$(PGPORT=5433 PGDATABASE=fddp_metrics q "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name='drift_metrics'")" 1 ;;

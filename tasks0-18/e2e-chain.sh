@@ -4,7 +4,7 @@
 #   1. POST predictions to the real ingestion-service (API key, `ingest` scope)
 #   2. the real archival-worker writes them to MinIO as Parquet
 #   3. a static baseline pointing at tenant A's archive prefix is created
-#      (the INSERT baseline-service performs, as fddp_app under RLS)
+#      (the INSERT baseline-service performs, as its own login fddp_baseline under RLS)
 #   4. baseline-stats-worker --once marks it ready (and a tenant-B baseline
 #      pointing at tenant A's data failed, without reading it)
 #   5. the real stream-worker writes drift_metrics rows for the model version
@@ -98,7 +98,8 @@ q "INSERT INTO tenants (id,name,tier,region) VALUES ('$A','e2e-a','free','eu'),(
 ok "tenants A=$A B=$B"
 
 # ---- 2. ingest (real ingestion-service) ----
-env POSTGRES_PASSWORD=fddp_app_local_only REDIS_PASSWORD=fddp_dev_local_only PORT=18080 \
+# Task 22 (migration 0024): every service runs as its own login.
+env POSTGRES_USER=fddp_ingestion POSTGRES_PASSWORD=fddp_ingestion_local_only REDIS_PASSWORD=fddp_dev_local_only PORT=18080 \
   "$W/ingestion-service" > logs/ingestion.log 2>&1 & PIDS+=($!)
 URL=http://localhost:18080/v1/predictions
 wait_for 60 "ingestion-service listening" bash -c "curl -s -o /dev/null -w '%{http_code}' -X POST $URL | grep -qv '^000$'"
@@ -115,7 +116,7 @@ s3 keys "tenant_id=$A/" | grep -q "^tenant_id=$A/date=$TODAY/predictions.raw-p" 
 ok "archive layout tenant_id=<A>/date=$TODAY/"
 
 # ---- 4. baselines + stats worker ----
-appq() { PGPASSWORD=fddp_app_local_only psql -X -q -v ON_ERROR_STOP=1 -tA -h localhost -U fddp_app -d fddp \
+appq() { PGPASSWORD=fddp_baseline_local_only psql -X -q -v ON_ERROR_STOP=1 -tA -h localhost -U fddp_baseline -d fddp \
            -c "BEGIN" -c "SELECT set_config('app.tenant_id','$1',true)" -c "$2" -c "COMMIT" | sed -n 2p; }
 BA=$(appq "$A" "INSERT INTO baselines (model_version_id,tenant_id,type,reference_pointer,computed_stats) VALUES ('$VA','$A','static','s3://fddp-raw-predictions/tenant_id=$A/',NULL) RETURNING id")
 BX=$(appq "$B" "INSERT INTO baselines (model_version_id,tenant_id,type,reference_pointer,computed_stats) VALUES ('$VB','$B','static','s3://fddp-raw-predictions/tenant_id=$A/',NULL) RETURNING id")
@@ -136,7 +137,7 @@ ok "tenant B's baseline pointing at tenant A's archive: failed, nothing read"
 # ---- 5. stream worker → drift_metrics ----
 "$PY" -I post.py "$URL" "$KEY" "$MA" "$VA" 200 2 3.0 || fail "posting window events"
 ok "200 drifted window events accepted"
-env POSTGRES_PASSWORD=fddp_app_local_only TIMESCALE_PASSWORD=fddp_metrics_app_local_only \
+env POSTGRES_USER=fddp_stream POSTGRES_PASSWORD=fddp_stream_local_only TIMESCALE_PASSWORD=fddp_metrics_app_local_only \
     BRIDGE_PYTHON="$PY" BRIDGE_SCRIPT="$R/workers/stream-worker/bridge/drift_bridge.py" WINDOW_GRACE_PERIOD=5s \
   "$W/stream-worker" > logs/stream.log 2>&1 & PIDS+=($!)
 # 5-minute windows close at window_end + grace (wall clock): allow up to 7 minutes.
