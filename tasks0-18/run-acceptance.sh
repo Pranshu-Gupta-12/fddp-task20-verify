@@ -126,13 +126,14 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
   PGPASSWORD=fddp_dev_local_only psql -X -q -h localhost -p 5433 -U fddp_dev -d fddp_metrics \
      -c "ALTER ROLE fddp_metrics_app PASSWORD 'fddp_metrics_app_local_only'" -c "ALTER ROLE fddp_metrics_reader PASSWORD 'fddp_metrics_reader_local_only'" &&
   # Task 22 (migration 0024): the nine service logins (role passwords are cluster-wide).
-  for r in fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream; do
+  # Task 23 (migration 0025): the gateway's auth service login.
+  for r in fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway; do
     PG -d fddp -c "ALTER ROLE $r PASSWORD '${r}_local_only'" || return 1
   done
 }
 step harness-roles role_passwords
 # Task 22 checks that need the role passwords (and, for ts-0004, the TSDB migrations).
-for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer; do
+for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role; do
   step "$c" bash "$H/db-checks.sh" "$c" "$R"
 done
 go_env  # from here on: the Go suites' environment (06_regression/env.sh, dev-stack ports)
@@ -239,6 +240,9 @@ step web-dashboard dashboard
 
 # ---- 7b. r8 end-to-end chain on the real dev stack (Kafka, MinIO, Postgres, TimescaleDB) ----
 step e2e-baseline-chain bash "$H/e2e-chain.sh" "$R" "$W/e2e" "$W/venv/bin/python"
+
+# ---- 7c. Task 23: the API Gateway (pinned Envoy + auth service + the six services) ----
+step gateway-e2e bash "$H/gateway-e2e.sh" "$R" "$W/gateway" "$W/venv/bin/python" "$O/go/apps/api-gateway.json"
 
 # ---- 8. dev stack down (Task 3), last ----
 stack_down() {

@@ -99,7 +99,8 @@ NEEDS_STACK = {s: 'dev-stack-healthy' for s in (
     'db-migrate-all', 'db-migrate-rerun', 'db-11-tables', 'db-tenant-id-columns', 'db-rls-enabled-11',
     'db-app-role', 'db-rls-isolation', 'db-tenant-status', 'db-tenant-retention',
     'db-0022-stats-columns', 'db-0022-retention-format', 'db-0022-roles', 'e2e-baseline-chain',
-    'db-0024-roles', 'db-0024-grant-matrix', 'db-0024-login-probes', 'db-0024-fail-closed', 'ts-0004-writer')}
+    'db-0024-roles', 'db-0024-grant-matrix', 'db-0024-login-probes', 'db-0024-fail-closed', 'ts-0004-writer',
+    'db-0025-gateway-role', 'gateway-e2e')}
 
 
 def pick(names, pattern):

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # e2e-chain.sh <repo-dir> <work-dir> <venv-python>
 # r8 end-to-end proof on the real dev stack (Kafka, MinIO, Postgres, TimescaleDB, Redis):
-#   1. POST predictions to the real ingestion-service (API key, `ingest` scope)
+#   1. POST predictions to the real ingestion-service (API key, `ingest` scope), through the
+#      API Gateway (Task 23: pinned Envoy + the auth service, gateway-lib.sh)
 #   2. the real archival-worker writes them to MinIO as Parquet
 #   3. a static baseline pointing at tenant A's archive prefix is created
 #      (the INSERT baseline-service performs, as its own login fddp_baseline under RLS)
@@ -15,6 +16,10 @@
 # repository's *_local_only placeholders for throw-away containers.
 set -euo pipefail
 R="$(cd "${1:?repo}" && pwd)"; W="${2:?work dir}"; PY="${3:?venv python}"
+H="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=gateway-lib.sh
+. "$H/gateway-lib.sh"
+ENVOY_NAME=fddp-harness-envoy-chain
 rm -rf "$W" && mkdir -p "$W/logs" && cd "$W"
 
 q()  { PGPASSWORD=fddp_dev_local_only psql -X -q -v ON_ERROR_STOP=1 -tA -h localhost -p 5432 -U fddp_dev -d fddp -c "$1"; }
@@ -22,7 +27,10 @@ tq() { PGPASSWORD=fddp_dev_local_only psql -X -q -v ON_ERROR_STOP=1 -tA -h local
 fail() { echo "FAIL: $*"; for f in logs/*.log; do echo "--- $f (tail)"; tail -n 30 "$f"; done; exit 1; }
 ok() { echo "OK $*"; }
 PIDS=()
-stop_all() { for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true; }
+stop_all() {
+  docker logs "$ENVOY_NAME" > logs/envoy.log 2>&1 || true; docker rm -f "$ENVOY_NAME" >/dev/null 2>&1 || true
+  for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true
+}
 trap stop_all EXIT
 wait_for() {  # wait_for <seconds> <description> <command...>
   local deadline=$((SECONDS + $1)) what="$2"; shift 2
@@ -101,10 +109,22 @@ ok "tenants A=$A B=$B"
 # Task 22 (migration 0024): every service runs as its own login.
 env POSTGRES_USER=fddp_ingestion POSTGRES_PASSWORD=fddp_ingestion_local_only REDIS_PASSWORD=fddp_dev_local_only PORT=18080 \
   "$W/ingestion-service" > logs/ingestion.log 2>&1 & PIDS+=($!)
-URL=http://localhost:18080/v1/predictions
-wait_for 60 "ingestion-service listening" bash -c "curl -s -o /dev/null -w '%{http_code}' -X POST $URL | grep -qv '^000$'"
+DIRECT=http://localhost:18080/v1/predictions
+wait_for 60 "ingestion-service listening" bash -c "curl -s -o /dev/null -w '%{http_code}' -X POST $DIRECT | grep -qv '^000$'"
+# Task 23: the public call goes through the gateway (Envoy :18100 -> auth service -> ingestion).
+gw_build "$R" "$W/gw" || fail "build auth service / oidc stub"
+"$W/gw/oidcstub" 127.0.0.1:18990 > logs/oidcstub.log 2>&1 & PIDS+=($!)
+wait_for 20 "OIDC stub serving discovery" curl -sf http://127.0.0.1:18990/.well-known/openid-configuration
+# shellcheck disable=SC2046
+env $(gw_auth_env 18190 http://127.0.0.1:18990 fddp-chain) RATE_LIMIT_TENANT_RPS=1000 RATE_LIMIT_TENANT_BURST=2000 \
+    RATE_LIMIT_KEY_RPS=1000 RATE_LIMIT_KEY_BURST=2000 "$W/gw/api-gateway" > logs/auth-service.log 2>&1 & PIDS+=($!)
+wait_for 30 "gateway auth service healthy" curl -sf http://127.0.0.1:18190/healthz
+gw_render_envoy "$R" "$PY" "$W/envoy-chain.json" 18100 18190 ingestion-service=18080 || fail "render envoy config"
+gw_start_envoy "$ENVOY_NAME" "$W/envoy-chain.json" || fail "envoy --mode validate / start"
+URL=http://127.0.0.1:18100/v1/predictions
+wait_for 60 "gateway answering (401 without a credential)" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' -X POST $URL)\" = 401 ]"
 "$PY" -I post.py "$URL" "$KEY" "$MA" "$VA" 200 1 0.0 || fail "posting baseline events"
-ok "200 baseline events accepted (202)"
+ok "200 baseline events accepted through the gateway (202)"
 
 # ---- 3. archive (real archival-worker → MinIO) ----
 env "${S3ENV[@]}" ARCHIVE_FLUSH_INTERVAL=2s ARCHIVE_RETENTION_ENABLED=false \

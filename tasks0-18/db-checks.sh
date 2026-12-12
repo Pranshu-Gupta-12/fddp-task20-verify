@@ -191,6 +191,44 @@ case "$ID" in
     grep -q "fddp_stream exists with an unsafe attribute" /tmp/h22-fc.log || { echo "unexpected error: $(tail -2 /tmp/h22-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT count(*) FROM pg_policy")" "$before"
     want "$(PGDATABASE=$S q "SELECT has_table_privilege('fddp_stream', 'baselines', 'SELECT')")" f ;;
+  db-0025-gateway-role)  # Task 23: the gateway's login: API-key lookup and tenant status only; probes; fail-closed
+    want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname = 'fddp_gateway'")" t
+    want "$(q "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = 'fddp_gateway'")" 0
+    want "$(q "SELECT count(*) FROM pg_class WHERE relowner = 'fddp_gateway'::regrole")" 0
+    want "$(q "SELECT coalesce(string_agg(c.relname || ':' || p, ' ' ORDER BY c.relname, p), '') FROM pg_class c,
+                 unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+               WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('fddp_gateway', c.oid, p)")" "tenants:SELECT"
+    want "$(q "SELECT count(*) FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
+               WHERE c.relnamespace = 'public'::regnamespace AND a.attacl::text LIKE '%fddp_gateway=%'")" 0
+    want "$(q "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'S' AND has_sequence_privilege('fddp_gateway', oid, 'USAGE')")" 0
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc
+               WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('fddp_gateway', oid, 'EXECUTE')")" lookup_api_key_by_hash
+    as() { PGUSER=fddp_gateway PGPASSWORD=fddp_gateway_local_only psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    want "$(as -c 'SELECT current_user')" fddp_gateway
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'h23-probe', 'standard', 'us-east-1') RETURNING id")
+    want "$(as -c "SELECT count(*) FROM tenants")" 0  # no tenant in the transaction: RLS hides every row
+    want "$(as -c "BEGIN" -c "SELECT set_config('app.tenant_id', '$T', true)" -c "SELECT status FROM tenants WHERE id = '$T'" -c "COMMIT" | grep -x active)" active
+    want "$(as -c "SELECT count(*) FROM lookup_api_key_by_hash('no-such-hash')")" 0
+    for sql in "SELECT 1 FROM api_keys LIMIT 1" "SELECT 1 FROM models LIMIT 1" "SELECT 1 FROM audit_outbox LIMIT 1" \
+               "BEGIN; SET LOCAL app.tenant_id = '$T'; UPDATE tenants SET name = name WHERE id = '$T'; COMMIT;"; do
+      if as -c "$sql" >/dev/null 2>&1; then echo "fddp_gateway can: $sql"; exit 1; fi
+    done
+    q "DELETE FROM tenants WHERE id = '$T'" >/dev/null
+    # fail-closed: an unsafe pre-existing fddp_gateway stops 0025 before any change (scratch database)
+    S=h23_failclosed_$$
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    restore() { q "ALTER ROLE fddp_gateway NOCREATEDB" >/dev/null; q "DROP DATABASE IF EXISTS $S" >/dev/null; }
+    trap restore EXIT
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0025_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE fddp_gateway CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0025_gateway_role.sql >/tmp/h23-fc.log 2>&1; then
+      echo "0025 applied despite an unsafe fddp_gateway"; exit 1; fi
+    grep -q "fddp_gateway exists with an unsafe attribute" /tmp/h23-fc.log || { echo "unexpected error: $(tail -2 /tmp/h23-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT has_table_privilege('fddp_gateway', 'tenants', 'SELECT')")" f
+    echo "fddp_gateway: tenants SELECT and lookup_api_key_by_hash only; probes refused; unsafe role stops 0025" ;;
   ts-0004-writer)  # Task 22: the metrics writer reaches drift_metrics only through the stream functions
     tq() { PGPORT=5433 PGDATABASE=fddp_metrics q "$1"; }
     want "$(tq "SELECT has_table_privilege('fddp_metrics_app','drift_metrics','SELECT') OR has_table_privilege('fddp_metrics_app','drift_metrics','INSERT') OR has_table_privilege('fddp_metrics_app','drift_metrics','UPDATE') OR has_table_privilege('fddp_metrics_app','drift_metrics','DELETE')")" f
