@@ -28,6 +28,9 @@ fail() { echo "FAIL: $*"; for f in logs/*.log; do echo "--- $f (tail)"; tail -n 
 ok() { echo "OK $*"; }
 PIDS=()
 stop_all() {
+  # Stop Envoy first: it buffers the access log (64 KiB or 10 s) and flushes the rest on a
+  # clean shutdown; reading a running Envoy lost the end of run #22's gateway log (r23).
+  docker stop -t 10 "$ENVOY_NAME" >/dev/null 2>&1 || true
   docker logs "$ENVOY_NAME" > logs/envoy.log 2>&1 || true
   if [ -n "$ENVOY_LOG_OUT" ]; then cp logs/envoy.log "$ENVOY_LOG_OUT" || true; fi
   docker rm -f "$ENVOY_NAME" >/dev/null 2>&1 || true

@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r23 (2026-12-13):** documentation only (see `CHANGELOG_r23.md`): the owner's Task 23 decisions (ADR-0013 Accepted, `0025` approved for deployment, Task 23 complete). The checkpoint tree is still 493 files.
+
 > **r22 (2026-12-13, owner-approved):** run #21 fix for Task 23 (see `CHANGELOG_r22.md`): Envoy's buffer filter (request bodies above 1 MiB, 413) now runs before `ext_authz`. The verification kits do not use the gateway. The checkpoint tree is still 493 files.
 
 > **r21 (2026-12-13, owner-approved):** run #20 fixes (see `CHANGELOG_r21.md`): Envoy's 501 route for the contract-only operations is split into five, each regex under Envoy's RE2 program-size limit of 100 (checked by a new unit test); the audit kit's S5 now waits until the sink has stored the event before counting (kit re-pinned). The checkpoint tree is still 493 files.
@@ -57,7 +59,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `00cffb86bd95d21431f04a005bc576ca309706f9b53708d1394bc86bec74deee` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `eafcf1d126f6f02b42b7dd325c68700e1e7cc50b980ac1e50329f5135ba526c2` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 
