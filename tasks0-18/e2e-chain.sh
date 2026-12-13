@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# e2e-chain.sh <repo-dir> <work-dir> <venv-python>
+# e2e-chain.sh <repo-dir> <work-dir> <venv-python> [<envoy-log-out>]
 # r8 end-to-end proof on the real dev stack (Kafka, MinIO, Postgres, TimescaleDB, Redis):
 #   1. POST predictions to the real ingestion-service (API key, `ingest` scope), through the
 #      API Gateway (Task 23: pinned Envoy + the auth service, gateway-lib.sh)
@@ -15,7 +15,7 @@
 # Every check prints "OK ..." or exits non-zero with the reason. Passwords are the
 # repository's *_local_only placeholders for throw-away containers.
 set -euo pipefail
-R="$(cd "${1:?repo}" && pwd)"; W="${2:?work dir}"; PY="${3:?venv python}"
+R="$(cd "${1:?repo}" && pwd)"; W="${2:?work dir}"; PY="${3:?venv python}"; ENVOY_LOG_OUT="${4:-}"
 H="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=gateway-lib.sh
 . "$H/gateway-lib.sh"
@@ -28,7 +28,9 @@ fail() { echo "FAIL: $*"; for f in logs/*.log; do echo "--- $f (tail)"; tail -n 
 ok() { echo "OK $*"; }
 PIDS=()
 stop_all() {
-  docker logs "$ENVOY_NAME" > logs/envoy.log 2>&1 || true; docker rm -f "$ENVOY_NAME" >/dev/null 2>&1 || true
+  docker logs "$ENVOY_NAME" > logs/envoy.log 2>&1 || true
+  if [ -n "$ENVOY_LOG_OUT" ]; then cp logs/envoy.log "$ENVOY_LOG_OUT" || true; fi
+  docker rm -f "$ENVOY_NAME" >/dev/null 2>&1 || true
   for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true
 }
 trap stop_all EXIT

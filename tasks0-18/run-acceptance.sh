@@ -239,10 +239,10 @@ dashboard() {
 step web-dashboard dashboard
 
 # ---- 7b. r8 end-to-end chain on the real dev stack (Kafka, MinIO, Postgres, TimescaleDB) ----
-step e2e-baseline-chain bash "$H/e2e-chain.sh" "$R" "$W/e2e" "$W/venv/bin/python"
+step e2e-baseline-chain bash "$H/e2e-chain.sh" "$R" "$W/e2e" "$W/venv/bin/python" "$O/logs/e2e-baseline-chain-envoy.log"
 
 # ---- 7c. Task 23: the API Gateway (pinned Envoy + auth service + the six services) ----
-step gateway-e2e bash "$H/gateway-e2e.sh" "$R" "$W/gateway" "$W/venv/bin/python" "$O/go/apps/api-gateway.json"
+step gateway-e2e bash "$H/gateway-e2e.sh" "$R" "$W/gateway" "$W/venv/bin/python" "$O/go/apps/api-gateway.json" "$O/logs/gateway-e2e-envoy.log"
 
 # ---- 8. dev stack down (Task 3), last ----
 stack_down() {

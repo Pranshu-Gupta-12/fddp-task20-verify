@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gateway-e2e.sh <repo-dir> <work-dir> <venv-python> <go-json-out>
+# gateway-e2e.sh <repo-dir> <work-dir> <venv-python> <go-json-out> [<envoy-log-out>]
 # Task 23 (API Gateway, ADR-0013): the gateway end-to-end suite on the real dev stack.
 #   1. builds the auth service, the OIDC stub and the six services;
 #   2. starts the six services on their own logins (Task 22) and the auth service as
@@ -11,8 +11,10 @@
 #      later result per test, so they count as passed or failed here, never as skipped);
 #   5. stops the auth service and checks that Envoy then refuses every request (503).
 # Every check prints "OK ..." or exits non-zero with the reason.
+# On exit, Envoy's log (warnings and the access log: method, path, status, flags, duration;
+# no credential header) is copied to <envoy-log-out> when given (r22; uploaded after sanitizing).
 set -euo pipefail
-R="$(cd "${1:?repo}" && pwd)"; W="${2:?work dir}"; PY="${3:?venv python}"; OUTJSON="${4:?go json out}"
+R="$(cd "${1:?repo}" && pwd)"; W="${2:?work dir}"; PY="${3:?venv python}"; OUTJSON="${4:?go json out}"; ENVOY_LOG_OUT="${5:-}"
 H="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=gateway-lib.sh
 . "$H/gateway-lib.sh"
@@ -23,6 +25,7 @@ ok() { echo "OK $*"; }
 PIDS=()
 stop_all() {
   docker logs "$ENVOY_NAME" > logs/envoy.log 2>&1 || true
+  if [ -n "$ENVOY_LOG_OUT" ]; then cp logs/envoy.log "$ENVOY_LOG_OUT" || true; fi
   docker rm -f "$ENVOY_NAME" >/dev/null 2>&1 || true
   for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done; wait 2>/dev/null || true
 }
