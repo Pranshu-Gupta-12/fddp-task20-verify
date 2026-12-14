@@ -54,6 +54,9 @@ gw_auth_env() {  # common environment of the auth service: gw_auth_env <port> <i
   echo "PORT=$1" "POSTGRES_USER=fddp_gateway" "POSTGRES_PASSWORD=fddp_gateway_local_only" "POSTGRES_HOST=localhost" \
        "POSTGRES_PORT=5432" "POSTGRES_DB=fddp" "REDIS_ADDR=localhost:6379" "REDIS_PASSWORD=fddp_dev_local_only" \
        "OIDC_ISSUER_URL=$2" "OIDC_CLIENT_ID=$3"
+  # Task 25: the run's assertion key (run-acceptance.sh), so the gateway signs tenant assertions.
+  [ -n "${TEST_ASSERTION_KEY:-}" ] && echo "ASSERTION_KEYS=$TEST_ASSERTION_KEY"
+  return 0
 }
 
 gw_status() {  # gw_status <url> [curl args...]: the HTTP status only

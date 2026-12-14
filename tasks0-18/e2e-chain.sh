@@ -141,8 +141,11 @@ s3 keys "tenant_id=$A/" | grep -q "^tenant_id=$A/date=$TODAY/predictions.raw-p" 
 ok "archive layout tenant_id=<A>/date=$TODAY/"
 
 # ---- 4. baselines + stats worker ----
-appq() { PGPASSWORD=fddp_baseline_local_only psql -X -q -v ON_ERROR_STOP=1 -tA -h localhost -U fddp_baseline -d fddp \
-           -c "BEGIN" -c "SELECT set_config('app.tenant_id','$1',true)" -c "$2" -c "COMMIT" | sed -n 2p; }
+# Task 25 (0026): fddp_baseline is cut over, so the transaction first presents a tenant assertion
+# (minted with the run's key, as the gateway would sign it).
+appq() { local tok; tok=$("$PY" -I "$H/assertions.py" mint "$1" fddp_baseline) || return 1
+         PGPASSWORD=fddp_baseline_local_only psql -X -q -v ON_ERROR_STOP=1 -tA -h localhost -U fddp_baseline -d fddp \
+           -c "BEGIN" -c "SELECT fddp_auth.begin_tenant('$tok')" -c "SELECT set_config('app.tenant_id','$1',true)" -c "$2" -c "COMMIT" | sed -n 3p; }
 BA=$(appq "$A" "INSERT INTO baselines (model_version_id,tenant_id,type,reference_pointer,computed_stats) VALUES ('$VA','$A','static','s3://fddp-raw-predictions/tenant_id=$A/',NULL) RETURNING id")
 BX=$(appq "$B" "INSERT INTO baselines (model_version_id,tenant_id,type,reference_pointer,computed_stats) VALUES ('$VB','$B','static','s3://fddp-raw-predictions/tenant_id=$A/',NULL) RETURNING id")
 [ "$(q "SELECT stats_status FROM baselines WHERE id='$BA'")" = pending ] || fail "new baseline not pending"

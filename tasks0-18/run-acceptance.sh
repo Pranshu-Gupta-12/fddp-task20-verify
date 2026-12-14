@@ -67,7 +67,10 @@ module_env() {  # per-module overrides, as in 06_regression
     apps/baseline-service) export POSTGRES_SERVICE_USER=fddp_baseline POSTGRES_SERVICE_PASSWORD=fddp_baseline_local_only ;;
     apps/alert-rule-service) export POSTGRES_SERVICE_USER=fddp_alert_rules POSTGRES_SERVICE_PASSWORD=fddp_alert_rules_local_only ;;
     workers/stream-worker) export POSTGRES_SERVICE_USER=fddp_stream POSTGRES_SERVICE_PASSWORD=fddp_stream_local_only TIMESCALE_OWNER_PASSWORD=fddp_dev_local_only ;;
-    apps/notification-service) export POSTGRES_USER=fddp_notification POSTGRES_PASSWORD=fddp_notification_local_only ;;
+    # Task 25 (0026): the router runs as its own login; the end-to-end test's dispatch worker as fddp_dispatch.
+    apps/notification-service) export POSTGRES_USER=fddp_notification POSTGRES_PASSWORD=fddp_notification_local_only \
+      NOTIFICATION_ROUTER_POSTGRES_USER=fddp_notification_router NOTIFICATION_ROUTER_POSTGRES_PASSWORD=fddp_notification_router_local_only \
+      TEST_DISPATCH_POSTGRES_USER=fddp_dispatch TEST_DISPATCH_POSTGRES_PASSWORD=fddp_dispatch_local_only ;;
     workers/alert-engine) export POSTGRES_USER=fddp_alert_engine POSTGRES_PASSWORD=fddp_alert_engine_local_only ;;
     workers/notification-dispatch-worker) export POSTGRES_USER=fddp_dispatch POSTGRES_PASSWORD=fddp_dispatch_local_only ;;
   esac
@@ -127,7 +130,8 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
      -c "ALTER ROLE fddp_metrics_app PASSWORD 'fddp_metrics_app_local_only'" -c "ALTER ROLE fddp_metrics_reader PASSWORD 'fddp_metrics_reader_local_only'" &&
   # Task 22 (migration 0024): the nine service logins (role passwords are cluster-wide).
   # Task 23 (migration 0025): the gateway's auth service login.
-  for r in fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway; do
+  # Task 25 (migration 0026): the notification router's own login.
+  for r in fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway fddp_notification_router; do
     PG -d fddp -c "ALTER ROLE $r PASSWORD '${r}_local_only'" || return 1
   done
 }
@@ -136,6 +140,15 @@ step harness-roles role_passwords
 for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role; do
   step "$c" bash "$H/db-checks.sh" "$c" "$R"
 done
+# Task 25 (migrations 0026, timeseries/0005, ADR-0015): one assertion key per run, loaded into both
+# databases (and fddp_go_test) as the operator would, given to the gateway (gateway-lib.sh) and to the
+# Go suites (TEST_ASSERTION_KEY: test code mints assertions with it). Its value is a sanitizer value
+# and never printed.
+ASSERTION_KEY_FILE="$W/.assertion-key"
+rm -f "$ASSERTION_KEY_FILE"
+python3 -I "$H/assertions.py" newkey "$ASSERTION_KEY_FILE"
+export TEST_ASSERTION_KEY="$(cat "$ASSERTION_KEY_FILE")"
+step harness-assertion-key python3 -I "$H/assertions.py" load "$ASSERTION_KEY_FILE"
 go_env  # from here on: the Go suites' environment (06_regression/env.sh, dev-stack ports)
 
 # ---- 3. Python venv (drift engine, validators) ----
@@ -147,6 +160,9 @@ venv_setup() {
 }
 step harness-venv venv_setup
 export STREAM_WORKER_TEST_PYTHON="$W/venv/bin/python" PATH="$W/venv/bin:$PATH"
+
+# ---- 3b. Task 25: tenant assertions on both real databases (T2 per login, every refusal, the reader) ----
+step db-assertions python3 -I "$H/assertions.py" check "$R" "$ASSERTION_KEY_FILE"
 
 # ---- 4. Go suites (every module; Tasks 8-20) ----
 go_all() {

@@ -81,6 +81,8 @@ KC_ADMIN_PW=$(rand 16); CLIENT_SECRET=$(rand 24)
 PW_VIEWER=$(rand 12); PW_ML=$(rand 12); PW_LOGOUT=$(rand 12); PW_NOROLE=$(rand 12)
 SESSION_KEY=$(head -c 32 /dev/urandom | base64 | tr -d '\n')
 printf '%s\n' "$KC_ADMIN_PW" "$CLIENT_SECRET" "$PW_VIEWER" "$PW_ML" "$PW_LOGOUT" "$PW_NOROLE" "$SESSION_KEY" >> "$SECRETS"
+# Task 25: the run's assertion key is a secret of this suite too.
+[ -n "${TEST_ASSERTION_KEY:-}" ] && printf '%s\n' "${TEST_ASSERTION_KEY#*:}" >> "$SECRETS"
 docker rm -f "$KC_NAME" >/dev/null 2>&1 || true
 docker run -d --name "$KC_NAME" --network host \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_ADMIN_PW" \
@@ -209,6 +211,10 @@ hits=$( (grep -c -F -f "$SECRETS" "${logs[@]}" || true) | awk -F: '{s+=$2} END {
 [ "$hits" = 0 ] || fail "$hits log line(s) contain a secret value from this run"
 jwts=$( (grep -c -E 'eyJ[A-Za-z0-9_-]{10,}\.eyJ' "${logs[@]}" || true) | awk -F: '{s+=$2} END {print s+0}')
 [ "$jwts" = 0 ] || fail "$jwts log line(s) contain a JWT"
+# Task 25: no tenant assertion (v1.<kid>.<base64url JSON>...) in any log either.
+asserts=$( (grep -c -E 'v1\.[A-Za-z0-9_-]{1,32}\.eyJ' "${logs[@]}" || true) | awk -F: '{s+=$2} END {print s+0}')
+[ "$asserts" = 0 ] || fail "$asserts log line(s) contain a tenant assertion"
+grep -q 'tenant assertions on' logs/auth-service.log || fail "the gateway did not sign tenant assertions"
 grep -q 'session refreshed' logs/auth-service.log || fail "no session refresh logged"
-ok "no secret value ($n checked) and no JWT in the logs of the auth service, the services, the static server, Envoy and Keycloak"
+ok "no secret value ($n checked), no JWT and no tenant assertion in the logs of the auth service, the services, the static server, Envoy and Keycloak"
 echo "login e2e: all checks passed"

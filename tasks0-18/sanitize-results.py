@@ -59,6 +59,13 @@ def password_values(repo: str, harness: str, out: str) -> list[tuple[str, str]]:
             key = fh.read().strip()
         if key:
             values.append(("T018_E2E_API_KEY", key))
+    # Task 25: the run's assertion key (kid:base64); the base64 part is the secret.
+    akey_file = os.path.join(out, "work", ".assertion-key")
+    if os.path.isfile(akey_file):
+        with open(akey_file, encoding="utf-8") as fh:
+            spec = fh.read().strip()
+        if ":" in spec:
+            values.append(("T018_ASSERTION_KEY", spec.split(":", 1)[1]))
     return values
 
 
