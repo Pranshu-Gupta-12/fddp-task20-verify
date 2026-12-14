@@ -31,7 +31,12 @@ SECRETS="$W/secrets.txt"
 fail() { echo "FAIL: $*"; for f in logs/*.log; do echo "--- $f (tail)"; tail -n 30 "$f" | grep -v -F -f "$SECRETS" 2>/dev/null || tail -n 30 "$f"; done; exit 1; }
 ok() { echo "OK $*"; }
 PIDS=()
+CONTAINERS_STOPPED=0
 stop_envoy_keycloak() {
+  # Runs once: the suite calls it before the secrets check and the EXIT trap calls it again; a second
+  # run found no containers and overwrote both logs with the daemon's error (run #24, r25).
+  [ "$CONTAINERS_STOPPED" = 1 ] && return 0
+  CONTAINERS_STOPPED=1
   # Stop Envoy before reading its log: it buffers the access log and flushes on a clean shutdown (r23).
   docker stop -t 10 "$ENVOY_NAME" >/dev/null 2>&1 || true
   docker logs "$ENVOY_NAME" > logs/envoy.log 2>&1 || true
