@@ -132,7 +132,7 @@ INSERT INTO models (id, tenant_id, name) VALUES ('{mdl}', '{t}', 'm');
 INSERT INTO model_versions (id, model_id, tenant_id, version_label, feature_schema, status)
   VALUES ('{ver}', '{mdl}', '{t}', 'v1', '{{"x":"number"}}', 'active');
 INSERT INTO baselines (model_version_id, tenant_id, type, reference_pointer) VALUES ('{ver}', '{t}', 'static', 's3://b/k');
-INSERT INTO notification_channels (id, tenant_id, type, config, verified) VALUES (gen_random_uuid(), '{t}', 'slack', '{{}}'::jsonb, true);
+INSERT INTO notification_channels (id, tenant_id, type, config, verified) VALUES (gen_random_uuid(), '{t}', 'email', '{{}}'::jsonb, true);
 """)
         admin(f"INSERT INTO drift_metrics VALUES ('{t}', '{ver}', 'f', 'psi', now() - interval '1 hour', "
               f"now() - interval '55 minutes', 0.1, 1, 'stream');", 5433, "fddp_metrics")
@@ -254,8 +254,11 @@ INSERT INTO notification_channels (id, tenant_id, type, config, verified) VALUES
     rc, out, _ = tsq(f"BEGIN;\n{begin(m(A, R))}SELECT count(*), count(*) FILTER (WHERE tenant_id = '{A}') "
                      f"FROM drift_metrics_reader_v;\nCOMMIT;")
     check("reader: with A's assertion the view shows A's rows only", rc == 0 and out.splitlines()[-1] == "1|1")
+    # Refused; on TimescaleDB the refusal of a write through the view may come from the planner
+    # rather than as 42501 (run #26), so any error counts, and the row must be unchanged.
     rc, _, codes = tsq(f"BEGIN;\n{begin(m(A, R))}UPDATE drift_metrics_reader_v SET value = 0;\nCOMMIT;")
-    check("reader: no write through the view (42501)", rc != 0 and "42501" in codes)
+    val = admin(f"SELECT value FROM drift_metrics WHERE tenant_id = '{A}';", 5433, "fddp_metrics")
+    check(f"reader: no write through the view (refused: {codes or 'no SQLSTATE'}; value unchanged)", rc != 0 and val == "0.1")
     _, w, _ = psql("fddp_metrics_app", "SELECT has_function_privilege('fddp_auth.begin_tenant(text)', 'EXECUTE');",
                    5433, "fddp_metrics")
     check("metrics writer (not cut over) has no part in the verifier", w in ("f", ""))
