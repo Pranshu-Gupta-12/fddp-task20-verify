@@ -244,6 +244,9 @@ step e2e-baseline-chain bash "$H/e2e-chain.sh" "$R" "$W/e2e" "$W/venv/bin/python
 # ---- 7c. Task 23: the API Gateway (pinned Envoy + auth service + the six services) ----
 step gateway-e2e bash "$H/gateway-e2e.sh" "$R" "$W/gateway" "$W/venv/bin/python" "$O/go/apps/api-gateway.json" "$O/logs/gateway-e2e-envoy.log"
 
+# ---- 7d. Task 24: browser login (pinned Keycloak + Envoy + auth service + the dashboard build) ----
+step login-e2e bash "$H/login-e2e.sh" "$R" "$W/login" "$W/venv/bin/python" "$O/go/apps/api-gateway.json" "$O/logs/login-e2e-envoy.log" "$W/dash/apps/web-dashboard/dist"
+
 # ---- 8. dev stack down (Task 3), last ----
 stack_down() {
   docker rm -f fddp-harness-redis >/dev/null 2>&1 || true

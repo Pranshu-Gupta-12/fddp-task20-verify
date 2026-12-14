@@ -2,7 +2,8 @@
 # Runs the real gateway: the auth service (apps/api-gateway), the pinned Envoy image with
 # apps/api-gateway/envoy/envoy.yaml (only the listener address and the cluster endpoints are
 # rewritten for the harness's loopback ports; gw_render_envoy proves nothing else changed),
-# and a throw-away OIDC issuer (tools/oidcstub, harness only). Passwords are the repository's
+# a throw-away OIDC issuer (tools/oidcstub, harness only) and a static file server for the
+# dashboard route (tools/staticsrv, harness only; Task 24). Passwords are the repository's
 # *_local_only placeholders for throw-away containers.
 ENVOY_IMAGE="envoyproxy/envoy:v1.39.6@sha256:1fde8efee875e4e4f6a39a90fe49d9338e1caacce5762034ef9fb4bbb9ad6aed"
 GW_HARNESS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,7 +11,8 @@ GW_HARNESS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 gw_build() {  # gw_build <repo> <bin-dir>
   mkdir -p "$2" &&
   (cd "$1/apps/api-gateway" && go build -o "$2/api-gateway" .) &&
-  (cd "$GW_HARNESS/tools/oidcstub" && go build -o "$2/oidcstub" main.go)
+  (cd "$GW_HARNESS/tools/oidcstub" && go build -o "$2/oidcstub" main.go) &&
+  (cd "$GW_HARNESS/tools/staticsrv" && go build -o "$2/staticsrv" main.go)
 }
 
 gw_render_envoy() {  # gw_render_envoy <repo> <python> <out.json> <listen-port> <auth-port> [cluster=port ...]

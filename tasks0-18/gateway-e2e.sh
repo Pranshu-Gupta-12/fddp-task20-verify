@@ -78,9 +78,13 @@ done
 env $(gw_auth_env 18090 "$ISS" fddp-gw-e2e) RATE_LIMIT_TENANT_RPS=500 RATE_LIMIT_TENANT_BURST=1000 \
     RATE_LIMIT_KEY_RPS=20 RATE_LIMIT_KEY_BURST=40 "$W/bin/api-gateway" > logs/auth-service.log 2>&1 & AUTH=$!; PIDS+=($AUTH)
 wait_for 30 "auth service healthy" curl -sf http://127.0.0.1:18090/healthz
+# Task 24: every path outside /v1 and /auth is the dashboard route; a placeholder page here.
+mkdir -p "$W/www" && printf '<!doctype html><title>placeholder</title><div id="root"></div>\n' > "$W/www/index.html"
+"$W/bin/staticsrv" 127.0.0.1:18087 "$W/www" > logs/staticsrv.log 2>&1 & PIDS+=($!)
+wait_for 20 "static server (dashboard route) serving" curl -sf http://127.0.0.1:18087/
 
 # ---- 3. Envoy (pinned) ----
-args=(); for m in "${!PORT[@]}"; do args+=("$m=${PORT[$m]}"); done
+args=(web-dashboard=18087); for m in "${!PORT[@]}"; do args+=("$m=${PORT[$m]}"); done
 gw_render_envoy "$R" "$PY" "$W/envoy-gw.json" 18000 18090 "${args[@]}" || fail "render envoy config"
 gw_start_envoy "$ENVOY_NAME" "$W/envoy-gw.json" || fail "envoy --mode validate / start"
 ok "envoy config validated by envoy --mode validate ($ENVOY_IMAGE)"
