@@ -52,7 +52,7 @@ BASE="$WORK/compose-base/docker-compose.yml"
 RUNS="$ROOT/results/runs"
 MAILPIT_IMAGE=axllent/mailpit:v1.31.3
 declare -A EXPECTED=(
-  [inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip]=7578ef6bfa0a2802f5edbad0b2daf821e86f396c3aa33f047ea4526e83985947
+  [inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip]=81b25fd81fd28992dd9c39f0c99648e96709a52b9ffc46ca09e606d5a503a15d
   [inputs/alert-engine-real-infra-verification-kit.zip]=5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d
   [inputs/audit-real-infra-verification-kit.zip]=786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5
 )

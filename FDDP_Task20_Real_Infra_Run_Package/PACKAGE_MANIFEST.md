@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r28 (2026-12-15):** documentation only (see `CHANGELOG_r28.md`): the owner's Task 25 decisions (ADR-0015 Accepted, `0026` and `timeseries/0005` approved for deployment with the corrected order, Task 25 complete). The checkpoint tree is still 517 files.
+
 > **r27 (2026-12-14, owner-approved):** run #26 fixes (see `CHANGELOG_r27.md`): the test-only verifier check in `BeginTx`, no restrictive policy on the `drift_metrics` hypertable (`timeseries/0005`), and tests updated to tenant assertions. The checkpoint tree is now 517 files.
 
 > **r26 (2026-12-14, owner-approved):** Task 25, tenant assertions (see `CHANGELOG_r26.md`): the gateway signs HMAC tenant assertions, the databases verify them (migrations `0026`, `timeseries/0005`), and the request-path logins and the metrics reader see only the verified tenant. ADR-0015. The verification kits keep `fddp_app` (owner decision A3). The checkpoint tree is now 516 files.
@@ -67,7 +69,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `7578ef6bfa0a2802f5edbad0b2daf821e86f396c3aa33f047ea4526e83985947` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `81b25fd81fd28992dd9c39f0c99648e96709a52b9ffc46ca09e606d5a503a15d` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 
