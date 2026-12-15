@@ -65,6 +65,12 @@ def password_values(repo: str, harness: str, out: str) -> list[tuple[str, str]]:
         with open(bkeys, encoding="utf-8") as fh:
             for i, k in enumerate(x.strip() for x in fh if x.strip()):
                 values.append((f"T018_BATCH_API_KEY_{i + 1}", k))
+    # Task 27: concept-e2e's two per-run API keys.
+    ckeys = os.path.join(out, "work", "concept", ".api-keys")
+    if os.path.isfile(ckeys):
+        with open(ckeys, encoding="utf-8") as fh:
+            for i, k in enumerate(x.strip() for x in fh if x.strip()):
+                values.append((f"T018_CONCEPT_API_KEY_{i + 1}", k))
     # Task 25: the run's assertion key (kid:base64); the base64 part is the secret.
     akey_file = os.path.join(out, "work", ".assertion-key")
     if os.path.isfile(akey_file):

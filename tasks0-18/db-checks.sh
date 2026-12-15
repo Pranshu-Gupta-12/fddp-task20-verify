@@ -244,7 +244,8 @@ case "$ID" in
                  unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
                WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('fddp_batch', c.oid, p)")" ""
     want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'baselines'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_batch', 'baselines', attname, 'SELECT')")" "computed_stats,created_at,id,model_version_id,tenant_id"
-    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('fddp_batch', oid, 'EXECUTE')")" list_batch_targets
+    # Task 27 (0028) adds list_concept_targets for the same login.
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('fddp_batch', oid, 'EXECUTE')")" "list_batch_targets list_concept_targets"
     want "$(q "SELECT has_function_privilege('fddp_app', 'list_batch_targets()', 'EXECUTE') OR has_function_privilege('fddp_gateway', 'list_batch_targets()', 'EXECUTE')")" f
     as() { PGUSER=fddp_batch PGPASSWORD=fddp_batch_local_only psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
     T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'b26-probe', 'standard', 'us-east-1') RETURNING id")
@@ -288,7 +289,7 @@ case "$ID" in
     done
     want "$(tq "SELECT has_table_privilege('fddp_metrics_batch','drift_metrics','SELECT') OR has_table_privilege('fddp_metrics_batch','drift_metrics','INSERT')")" f
     # (TimescaleDB keeps its own functions in public too: only ours are compared.)
-    want "$(tq "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND proname LIKE 'metrics\\_%' AND has_function_privilege('fddp_metrics_batch', oid, 'EXECUTE')")" "metrics_batch_upsert metrics_purge metrics_rollup_upsert"
+    want "$(tq "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND proname LIKE 'metrics\\_%' AND has_function_privilege('fddp_metrics_batch', oid, 'EXECUTE')")" "metrics_batch_upsert metrics_concept_replace metrics_concept_series metrics_purge metrics_rollup_upsert"  # + Task 27 (timeseries/0007)
     want "$(tq "SELECT has_function_privilege('fddp_metrics_app','metrics_purge(integer,integer)','EXECUTE') OR has_function_privilege('fddp_metrics_reader','metrics_purge(integer,integer)','EXECUTE')")" f
     want "$(tq "SELECT has_table_privilege('fddp_metrics_reader','drift_metrics_rollups_reader_v','SELECT')")" t
     T=$(tq "SELECT gen_random_uuid()"); O=$(tq "SELECT gen_random_uuid()"); V=$(tq "SELECT gen_random_uuid()")
@@ -315,6 +316,66 @@ case "$ID" in
     if tas fddp_metrics_reader -c "SELECT 1 FROM drift_metrics_rollups LIMIT 1" >/dev/null 2>&1; then echo "the reader reads the rollups table"; exit 1; fi
     want "$(tas fddp_metrics_reader -c "SELECT count(*) FROM drift_metrics_rollups_reader_v")" 0  # no verified tenant
     echo "rollups: hypertable with RLS; batch writes and purge only through definer functions, tenant-checked; purge horizons bounded; reader only through the view" ;;
+  db-0028-performance-spec)  # Task 27: model_versions.performance_spec (objects only) and list_concept_targets for fddp_batch only
+    want "$(q "SELECT data_type || ':' || is_nullable FROM information_schema.columns WHERE table_name = 'model_versions' AND column_name = 'performance_spec'")" "jsonb:YES"
+    want "$(q "SELECT has_function_privilege('fddp_app', 'list_concept_targets()', 'EXECUTE') OR has_function_privilege('fddp_gateway', 'list_concept_targets()', 'EXECUTE') OR has_function_privilege('fddp_registry', 'list_concept_targets()', 'EXECUTE')")" f
+    want "$(q "SELECT coalesce(string_agg(c.relname || ':' || p, ' ' ORDER BY c.relname, p), '') FROM pg_class c,
+                 unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+               WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('fddp_batch', c.oid, p)")" ""
+    want "$(q "SELECT has_column_privilege('fddp_registry', 'model_versions', 'performance_spec', 'UPDATE')")" t
+    as() { PGUSER=fddp_batch PGPASSWORD=fddp_batch_local_only psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'c27-probe', 'standard', 'us-east-1') RETURNING id")
+    M=$(q "INSERT INTO models (tenant_id, name) VALUES ('$T', 'm') RETURNING id")
+    SPEC='{"targets":[{"label":"y","task":"binary","positive":true,"threshold":0.5}]}'
+    V=$(q "INSERT INTO model_versions (model_id, tenant_id, version_label, feature_schema, prediction_schema, status, performance_spec) VALUES ('$M', '$T', 'v1', '{\"x\":\"number\"}', '{\"y\":\"boolean\"}', 'active', '$SPEC') RETURNING id")
+    V2=$(q "INSERT INTO model_versions (model_id, tenant_id, version_label, feature_schema, status) VALUES ('$M', '$T', 'v2', '{\"x\":\"number\"}', 'active') RETURNING id")
+    cleanup() { q "DELETE FROM model_versions WHERE tenant_id = '$T'; DELETE FROM models WHERE tenant_id = '$T'; DELETE FROM tenants WHERE id = '$T'" >/dev/null; }
+    trap cleanup EXIT
+    want "$(as -c "SELECT count(*) || ':' || min(performance_spec->'targets'->0->>'label') FROM list_concept_targets() WHERE tenant_id = '$T'")" "1:y"  # v2 (no spec) is not listed
+    q "UPDATE tenants SET status = 'suspended' WHERE id = '$T'" >/dev/null
+    want "$(as -c "SELECT count(*) FROM list_concept_targets() WHERE tenant_id = '$T'")" 0  # suspended tenants are skipped
+    for bad in "'[1]'" "'\"x\"'" "'3'"; do
+      if q "UPDATE model_versions SET performance_spec = $bad WHERE id = '$V2'" >/dev/null 2>&1; then echo "performance_spec $bad was stored"; exit 1; fi
+    done
+    if as -c "SELECT performance_spec FROM model_versions LIMIT 1" >/dev/null 2>&1; then echo "fddp_batch reads model_versions"; exit 1; fi
+    echo "performance_spec: JSON objects only; list_concept_targets for fddp_batch only, active tenants with a spec; fddp_batch has no table privilege" ;;
+  ts-0007-concept)  # Task 27: metrics_concept_replace / metrics_concept_series for fddp_metrics_batch only, tenant-checked, bounded
+    tq() { PGPORT=5433 PGDATABASE=fddp_metrics q "$1"; }
+    tas() { local r=$1; shift; PGPORT=5433 PGDATABASE=fddp_metrics PGUSER=$r PGPASSWORD="${r}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    RS='metrics_concept_replace(uuid,uuid,text,timestamptz,text,text[],double precision[],bigint[])'
+    SS='metrics_concept_series(uuid,uuid,text,text,timestamptz,timestamptz)'
+    for r in fddp_metrics_app fddp_metrics_reader; do
+      want "$(tq "SELECT has_function_privilege('$r','$RS','EXECUTE') OR has_function_privilege('$r','$SS','EXECUTE')")" f
+    done
+    want "$(tq "SELECT has_function_privilege('fddp_metrics_batch','$RS','EXECUTE') AND has_function_privilege('fddp_metrics_batch','$SS','EXECUTE')")" t
+    T=$(tq "SELECT gen_random_uuid()"); O=$(tq "SELECT gen_random_uuid()"); V=$(tq "SELECT gen_random_uuid()")
+    cleanup() { tq "DELETE FROM drift_metrics_rollups WHERE model_version_id = '$V'" >/dev/null; }
+    trap cleanup EXIT
+    D="date_trunc('day', now(), 'UTC') - interval '1 day'"
+    inT() { tas fddp_metrics_batch -c "BEGIN" -c "SELECT set_config('app.tenant_id', '$T', true)" -c "$1" -c "COMMIT"; }
+    inT "SELECT metrics_concept_replace('$T','$V','y',$D,'metrics',ARRAY['accuracy','label_count'],ARRAY[0.75,40]::float8[],ARRAY[40,40]::bigint[])" >/dev/null
+    inT "SELECT metrics_concept_replace('$T','$V','y',$D,'cusum',ARRAY['cusum_accuracy'],ARRAY[1.5]::float8[],ARRAY[0]::bigint[])" >/dev/null
+    want "$(tq "SELECT string_agg(metric_type || ':' || value || ':' || resolution, ' ' ORDER BY metric_type) FROM drift_metrics_rollups WHERE model_version_id = '$V'")" "accuracy:0.75:1d cusum_accuracy:1.5:1d label_count:40:1d"
+    # a recomputed day is exact: accuracy disappears; the cusum kind is untouched
+    inT "SELECT metrics_concept_replace('$T','$V','y',$D,'metrics',ARRAY['label_count'],ARRAY[41]::float8[],ARRAY[41]::bigint[])" >/dev/null
+    want "$(tq "SELECT string_agg(metric_type || ':' || value, ' ' ORDER BY metric_type) FROM drift_metrics_rollups WHERE model_version_id = '$V'")" "cusum_accuracy:1.5 label_count:41"
+    want "$(inT "SELECT count(*) FROM metrics_concept_series('$T','$V','y','label_count',$D - interval '89 days',$D)" | tail -1)" 1
+    for bad in "'$O','$V','y',$D,'metrics',ARRAY['accuracy'],ARRAY[0.5]::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$V','y',$D,'metrics',ARRAY['cusum_accuracy'],ARRAY[0.5]::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$V','y',$D,'metrics',ARRAY['psi'],ARRAY[0.5]::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$V','y',$D,'metrics',ARRAY['accuracy'],ARRAY['NaN']::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$V','y',$D,'metrics',ARRAY['accuracy'],ARRAY[0.5]::float8[],ARRAY[-1]::bigint[]" \
+               "'$T','$V','y',$D + interval '1 hour','metrics',ARRAY['accuracy'],ARRAY[0.5]::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$V','y',$D,'metrics',ARRAY['accuracy','f1'],ARRAY[0.5]::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$V','y',$D,'other',ARRAY[]::text[],ARRAY[]::float8[],ARRAY[]::bigint[]"; do
+      if inT "SELECT metrics_concept_replace($bad)" >/dev/null 2>&1; then echo "metrics_concept_replace($bad) accepted"; exit 1; fi
+    done
+    if tas fddp_metrics_batch -c "SELECT metrics_concept_replace('$T','$V','y',$D,'metrics',ARRAY['accuracy'],ARRAY[0.5]::float8[],ARRAY[1]::bigint[])" >/dev/null 2>&1; then
+      echo "metrics_concept_replace without a tenant accepted"; exit 1; fi
+    for bad in "'$T','$V','y','psi',$D - interval '1 day',$D" "'$T','$V','y','accuracy',$D - interval '400 days',$D" "'$O','$V','y','accuracy',$D - interval '1 day',$D"; do
+      if inT "SELECT count(*) FROM metrics_concept_series($bad)" >/dev/null 2>&1; then echo "metrics_concept_series($bad) accepted"; exit 1; fi
+    done
+    echo "concept rows: replaced per day and kind, tenant-checked, names, values, counts and days bounded; series tenant-checked, concept names, at most 366 days; EXECUTE for fddp_metrics_batch only" ;;
   ts-migrate)
     (cd "$R" && TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_USER=fddp_dev TIMESCALE_PASSWORD=fddp_dev_local_only TIMESCALE_DB=fddp_metrics bash packages/db-schema/timeseries/migrate.sh)
     want "$(PGPORT=5433 PGDATABASE=fddp_metrics q "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name='drift_metrics'")" 1 ;;

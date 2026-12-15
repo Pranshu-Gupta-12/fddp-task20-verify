@@ -140,7 +140,7 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
 }
 step harness-roles role_passwords
 # Task 22 checks that need the role passwords (and, for ts-0004, the TSDB migrations).
-for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch; do
+for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch db-0028-performance-spec ts-0007-concept; do
   step "$c" bash "$H/db-checks.sh" "$c" "$R"
 done
 # Task 25 (migrations 0026, timeseries/0005, ADR-0015): one assertion key per run, loaded into both
@@ -271,6 +271,9 @@ step login-e2e bash "$H/login-e2e.sh" "$R" "$W/login" "$W/venv/bin/python" "$O/g
 
 # ---- 7e. Task 26: nightly batch reconciliation (pinned Temporal dev server + the batch worker) ----
 step batch-e2e bash "$H/batch-e2e.sh" "$R" "$W/batch" "$W/venv/bin/python"
+
+# ---- 7f. Task 27: ground truth and concept drift (pinned Temporal dev server + both archive modes) ----
+step concept-e2e bash "$H/concept-e2e.sh" "$R" "$W/concept" "$W/venv/bin/python"
 
 # ---- 8. dev stack down (Task 3), last ----
 stack_down() {
