@@ -47,7 +47,8 @@ for f in glob.glob(os.path.join(out, 'go', '**', '*.json'), recursive=True):
 
 py = defaultdict(dict)  # project -> "file::name" -> status
 # r8: one junit file per Python project.
-for jname, proj in (('junit.xml', 'packages/drift-engine'), ('stats-junit.xml', 'workers/baseline-stats-worker')):
+for jname, proj in (('junit.xml', 'packages/drift-engine'), ('stats-junit.xml', 'workers/baseline-stats-worker'),
+                    ('batch-junit.xml', 'workers/batch-worker')):  # Task 26
     jf = os.path.join(out, 'py', jname)
     if not os.path.isfile(jf):
         continue
@@ -100,7 +101,8 @@ NEEDS_STACK = {s: 'dev-stack-healthy' for s in (
     'db-app-role', 'db-rls-isolation', 'db-tenant-status', 'db-tenant-retention',
     'db-0022-stats-columns', 'db-0022-retention-format', 'db-0022-roles', 'e2e-baseline-chain',
     'db-0024-roles', 'db-0024-grant-matrix', 'db-0024-login-probes', 'db-0024-fail-closed', 'ts-0004-writer',
-    'db-0025-gateway-role', 'gateway-e2e', 'login-e2e', 'harness-assertion-key', 'db-assertions')}
+    'db-0025-gateway-role', 'gateway-e2e', 'login-e2e', 'harness-assertion-key', 'db-assertions',
+    'db-0027-batch-role', 'ts-0006-batch', 'batch-e2e')}
 
 
 def pick(names, pattern):

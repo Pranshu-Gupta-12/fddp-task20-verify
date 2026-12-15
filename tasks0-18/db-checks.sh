@@ -237,6 +237,84 @@ case "$ID" in
     want "$(tq "SELECT count(*) FROM show_chunks('drift_metrics') c WHERE has_table_privilege('fddp_metrics_app', c, 'SELECT') OR has_table_privilege('fddp_metrics_app', c, 'INSERT') OR has_table_privilege('fddp_metrics_app', c, 'UPDATE')")" 0
     want "$(tq "SELECT count(*) FROM pg_proc WHERE proname IN ('metrics_stream_window_exists','metrics_stream_window_rows','metrics_stream_upsert') AND prosecdef AND has_function_privilege('fddp_metrics_app', oid, 'EXECUTE')")" 3
     want "$(tq "SELECT has_function_privilege('fddp_metrics_reader','metrics_stream_upsert(uuid,uuid,text,text,timestamptz,timestamptz,double precision,bigint)','EXECUTE')")" f ;;
+  db-0027-batch-role)  # Task 26: the batch worker's OLTP login: baseline statistics and the target list only; fail-closed
+    want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname = 'fddp_batch'")" t
+    want "$(q "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = 'fddp_batch'")" 0
+    want "$(q "SELECT coalesce(string_agg(c.relname || ':' || p, ' ' ORDER BY c.relname, p), '') FROM pg_class c,
+                 unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+               WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('fddp_batch', c.oid, p)")" ""
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'baselines'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_batch', 'baselines', attname, 'SELECT')")" "computed_stats,created_at,id,model_version_id,tenant_id"
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('fddp_batch', oid, 'EXECUTE')")" list_batch_targets
+    want "$(q "SELECT has_function_privilege('fddp_app', 'list_batch_targets()', 'EXECUTE') OR has_function_privilege('fddp_gateway', 'list_batch_targets()', 'EXECUTE')")" f
+    as() { PGUSER=fddp_batch PGPASSWORD=fddp_batch_local_only psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'b26-probe', 'standard', 'us-east-1') RETURNING id")
+    M=$(q "INSERT INTO models (tenant_id, name) VALUES ('$T', 'm') RETURNING id")
+    V=$(q "INSERT INTO model_versions (model_id, tenant_id, version_label, feature_schema, status) VALUES ('$M', '$T', 'v1', '{\"x\":\"number\"}', 'active') RETURNING id")
+    B=$(q "INSERT INTO baselines (model_version_id, tenant_id, type, reference_pointer) VALUES ('$V', '$T', 'static', 's3://b/k') RETURNING id")
+    q "UPDATE baselines SET computed_stats = '{\"format_version\":1,\"features\":{}}' WHERE id = '$B'" >/dev/null
+    cleanup() { q "DELETE FROM baselines WHERE tenant_id = '$T'; DELETE FROM model_versions WHERE tenant_id = '$T'; DELETE FROM models WHERE tenant_id = '$T'; DELETE FROM tenants WHERE id = '$T'" >/dev/null; }
+    trap cleanup EXIT
+    want "$(as -c "SELECT count(*) FROM list_batch_targets() WHERE tenant_id = '$T' AND model_version_id = '$V'")" 1
+    q "UPDATE tenants SET status = 'suspended' WHERE id = '$T'" >/dev/null
+    want "$(as -c "SELECT count(*) FROM list_batch_targets() WHERE tenant_id = '$T'")" 0  # suspended tenants are skipped
+    want "$(as -c "SELECT count(*) FROM baselines")" 0  # no tenant: RLS hides every row
+    want "$(as -c "BEGIN" -c "SELECT set_config('app.tenant_id', '$T', true)" -c "SELECT count(*) FROM baselines WHERE id = '$B'" -c "COMMIT" | tail -1)" 1
+    for sql in "SELECT 1 FROM api_keys LIMIT 1" "SELECT reference_pointer FROM baselines LIMIT 1" "SELECT 1 FROM models LIMIT 1" \
+               "BEGIN; SET LOCAL app.tenant_id = '$T'; UPDATE baselines SET computed_stats = NULL WHERE id = '$B'; COMMIT;"; do
+      if as -c "$sql" >/dev/null 2>&1; then echo "fddp_batch can: $sql"; exit 1; fi
+    done
+    S=b26_failclosed_$$
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    restore() { cleanup; q "ALTER ROLE fddp_batch NOCREATEDB" >/dev/null; q "DROP DATABASE IF EXISTS $S" >/dev/null; }
+    trap restore EXIT
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0027_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE fddp_batch CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0027_batch_worker.sql >/tmp/b26-fc.log 2>&1; then
+      echo "0027 applied despite an unsafe fddp_batch"; exit 1; fi
+    grep -q "fddp_batch exists with an unsafe attribute" /tmp/b26-fc.log || { echo "unexpected error: $(tail -2 /tmp/b26-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT to_regprocedure('list_batch_targets()') IS NULL")" t
+    echo "fddp_batch: baseline statistics columns and list_batch_targets only; probes refused; unsafe role stops 0027" ;;
+  ts-0006-batch)  # Task 26: rollups table, batch writes and purge only through definer functions; the reader only through the view
+    tq() { PGPORT=5433 PGDATABASE=fddp_metrics q "$1"; }
+    tas() { local r=$1; shift; PGPORT=5433 PGDATABASE=fddp_metrics PGUSER=$r PGPASSWORD="${r}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    want "$(tq "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name = 'drift_metrics_rollups'")" 1
+    want "$(tq "SELECT relrowsecurity FROM pg_class WHERE oid = 'drift_metrics_rollups'::regclass")" t
+    want "$(tq "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname = 'fddp_metrics_batch'")" t
+    for r in fddp_metrics_batch fddp_metrics_app fddp_metrics_reader; do
+      want "$(tq "SELECT has_table_privilege('$r','drift_metrics_rollups','SELECT') OR has_table_privilege('$r','drift_metrics_rollups','INSERT') OR has_table_privilege('$r','drift_metrics_rollups','UPDATE') OR has_table_privilege('$r','drift_metrics_rollups','DELETE')")" f
+    done
+    want "$(tq "SELECT has_table_privilege('fddp_metrics_batch','drift_metrics','SELECT') OR has_table_privilege('fddp_metrics_batch','drift_metrics','INSERT')")" f
+    # (TimescaleDB keeps its own functions in public too: only ours are compared.)
+    want "$(tq "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND proname LIKE 'metrics\\_%' AND has_function_privilege('fddp_metrics_batch', oid, 'EXECUTE')")" "metrics_batch_upsert metrics_purge metrics_rollup_upsert"
+    want "$(tq "SELECT has_function_privilege('fddp_metrics_app','metrics_purge(integer,integer)','EXECUTE') OR has_function_privilege('fddp_metrics_reader','metrics_purge(integer,integer)','EXECUTE')")" f
+    want "$(tq "SELECT has_table_privilege('fddp_metrics_reader','drift_metrics_rollups_reader_v','SELECT')")" t
+    T=$(tq "SELECT gen_random_uuid()"); O=$(tq "SELECT gen_random_uuid()"); V=$(tq "SELECT gen_random_uuid()")
+    cleanup() { tq "DELETE FROM drift_metrics WHERE model_version_id = '$V'; DELETE FROM drift_metrics_rollups WHERE model_version_id = '$V'" >/dev/null; }
+    trap cleanup EXIT
+    W0="date_trunc('hour', now()) - interval '2 hours'"
+    tas fddp_metrics_batch -c "BEGIN" -c "SELECT set_config('app.tenant_id', '$T', true)" \
+      -c "SELECT metrics_batch_upsert('$T','$V','x','psi',$W0,$W0 + interval '5 minutes',0.1,10)" \
+      -c "SELECT metrics_rollup_upsert('$T','$V','x','psi','1h',$W0,$W0 + interval '1 hour',0.2,100)" -c "COMMIT" >/dev/null
+    want "$(tq "SELECT computed_by || ':' || sample_count FROM drift_metrics WHERE model_version_id = '$V'")" "batch:10"
+    want "$(tq "SELECT resolution || ':' || sample_count FROM drift_metrics_rollups WHERE model_version_id = '$V'")" "1h:100"
+    if tas fddp_metrics_batch -c "BEGIN" -c "SELECT set_config('app.tenant_id', '$T', true)" \
+         -c "SELECT metrics_rollup_upsert('$O','$V','x','psi','1h',$W0,$W0 + interval '1 hour',0.2,100)" -c "COMMIT" >/dev/null 2>&1; then
+      echo "fddp_metrics_batch wrote another tenant's rollup"; exit 1; fi
+    if tas fddp_metrics_batch -c "SELECT metrics_rollup_upsert('$T','$V','x','psi','1h',$W0,$W0 + interval '1 hour',0.2,100)" >/dev/null 2>&1; then
+      echo "fddp_metrics_batch wrote without a tenant"; exit 1; fi
+    if tas fddp_metrics_batch -c "BEGIN" -c "SELECT set_config('app.tenant_id', '$T', true)" \
+         -c "SELECT metrics_rollup_upsert('$T','$V','x','psi','1h',$W0,$W0 + interval '2 hours',0.2,100)" -c "COMMIT" >/dev/null 2>&1; then
+      echo "a 1h rollup with a 2-hour window was accepted"; exit 1; fi
+    for args in "1, 90" "14, 1" "60, 30" "NULL, 90"; do
+      if tas fddp_metrics_batch -c "SELECT * FROM metrics_purge($args)" >/dev/null 2>&1; then echo "metrics_purge($args) accepted"; exit 1; fi
+    done
+    if tas fddp_metrics_batch -c "SELECT 1 FROM drift_metrics_rollups LIMIT 1" >/dev/null 2>&1; then echo "fddp_metrics_batch reads the rollups table"; exit 1; fi
+    if tas fddp_metrics_reader -c "SELECT 1 FROM drift_metrics_rollups LIMIT 1" >/dev/null 2>&1; then echo "the reader reads the rollups table"; exit 1; fi
+    want "$(tas fddp_metrics_reader -c "SELECT count(*) FROM drift_metrics_rollups_reader_v")" 0  # no verified tenant
+    echo "rollups: hypertable with RLS; batch writes and purge only through definer functions, tenant-checked; purge horizons bounded; reader only through the view" ;;
   ts-migrate)
     (cd "$R" && TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_USER=fddp_dev TIMESCALE_PASSWORD=fddp_dev_local_only TIMESCALE_DB=fddp_metrics bash packages/db-schema/timeseries/migrate.sh)
     want "$(PGPORT=5433 PGDATABASE=fddp_metrics q "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name='drift_metrics'")" 1 ;;

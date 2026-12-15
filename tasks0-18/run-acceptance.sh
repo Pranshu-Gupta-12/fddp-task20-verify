@@ -131,13 +131,16 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
   # Task 22 (migration 0024): the nine service logins (role passwords are cluster-wide).
   # Task 23 (migration 0025): the gateway's auth service login.
   # Task 25 (migration 0026): the notification router's own login.
-  for r in fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway fddp_notification_router; do
+  # Task 26 (migration 0027 / timeseries 0006): the batch worker's two logins.
+  for r in fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway fddp_notification_router fddp_batch; do
     PG -d fddp -c "ALTER ROLE $r PASSWORD '${r}_local_only'" || return 1
-  done
+  done &&
+  PGPASSWORD=fddp_dev_local_only psql -X -q -h localhost -p 5433 -U fddp_dev -d fddp_metrics \
+     -c "ALTER ROLE fddp_metrics_batch PASSWORD 'fddp_metrics_batch_local_only'"
 }
 step harness-roles role_passwords
 # Task 22 checks that need the role passwords (and, for ts-0004, the TSDB migrations).
-for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role; do
+for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch; do
   step "$c" bash "$H/db-checks.sh" "$c" "$R"
 done
 # Task 25 (migrations 0026, timeseries/0005, ADR-0015): one assertion key per run, loaded into both
@@ -153,10 +156,11 @@ go_env  # from here on: the Go suites' environment (06_regression/env.sh, dev-st
 
 # ---- 3. Python venv (drift engine, validators) ----
 venv_setup() {
-  rm -rf "$W/de-copy" "$W/bsw-copy" && cp -a "$R/packages/drift-engine" "$W/de-copy" &&
-  cp -a "$R/workers/baseline-stats-worker" "$W/bsw-copy" &&
+  rm -rf "$W/de-copy" "$W/bsw-copy" "$W/bw-copy" && cp -a "$R/packages/drift-engine" "$W/de-copy" &&
+  cp -a "$R/workers/baseline-stats-worker" "$W/bsw-copy" && cp -a "$R/workers/batch-worker" "$W/bw-copy" &&
   python3 -m venv "$W/venv" && "$W/venv/bin/pip" install -q "$W/de-copy[test]" openapi-spec-validator pyyaml ruff &&
-  "$W/venv/bin/pip" install -q "$W/bsw-copy[test]"  # r8; drift engine already installed above
+  "$W/venv/bin/pip" install -q "$W/bsw-copy[test]" &&  # r8; drift engine already installed above
+  "$W/venv/bin/pip" install -q "$W/bw-copy[test]"      # Task 26: the batch worker (temporalio from PyPI)
 }
 step harness-venv venv_setup
 export STREAM_WORKER_TEST_PYTHON="$W/venv/bin/python" PATH="$W/venv/bin:$PATH"
@@ -212,6 +216,8 @@ python_projects() {
   (cd "$R/packages/drift-engine" && ruff check --no-cache . && "$W/venv/bin/python" -m pytest -q -p no:cacheprovider --junitxml="$O/py/junit.xml") || return 1
   # r8: the baseline statistics worker; its DB tests use TEST_POSTGRES_OWNER_DSN (go_env).
   (cd "$R/workers/baseline-stats-worker" && ruff check --no-cache . && "$W/venv/bin/python" -m pytest -q -p no:cacheprovider --junitxml="$O/py/stats-junit.xml") || return 1
+  # Task 26: the batch worker (its workflows run against Temporal in batch-e2e).
+  (cd "$R/workers/batch-worker" && ruff check --no-cache . && "$W/venv/bin/python" -m pytest -q -p no:cacheprovider --junitxml="$O/py/batch-junit.xml") || return 1
   # sdks/python-sdk: python.yml skips it while it has no pyproject/requirements (README only).
   if [ -f "$R/sdks/python-sdk/pyproject.toml" ] || [ -f "$R/sdks/python-sdk/requirements.txt" ]; then echo "python-sdk has code: not handled"; return 1; fi
   echo "sdks/python-sdk: no code yet (python.yml skips it the same way)"
@@ -262,6 +268,9 @@ step gateway-e2e bash "$H/gateway-e2e.sh" "$R" "$W/gateway" "$W/venv/bin/python"
 
 # ---- 7d. Task 24: browser login (pinned Keycloak + Envoy + auth service + the dashboard build) ----
 step login-e2e bash "$H/login-e2e.sh" "$R" "$W/login" "$W/venv/bin/python" "$O/go/apps/api-gateway.json" "$O/logs/login-e2e-envoy.log" "$W/dash/apps/web-dashboard/dist"
+
+# ---- 7e. Task 26: nightly batch reconciliation (pinned Temporal dev server + the batch worker) ----
+step batch-e2e bash "$H/batch-e2e.sh" "$R" "$W/batch" "$W/venv/bin/python"
 
 # ---- 8. dev stack down (Task 3), last ----
 stack_down() {
