@@ -136,7 +136,7 @@ aa868071d68158c8ed914e384f4e7d9d551e274635e0e1981a7ce9bee78b5fea  ./feature-drif
 654813941a69fa84c9e43da623f6b091e8a358d933d36056536c7654bc5d6717  ./feature-drift-platform/apps/model-registry-service/r22_service_login_test.go
 621975b5eb716e6cca19de36e4509bfbe7b2b5450395d14ea55c50bc63f3c928  ./feature-drift-platform/apps/model-registry-service/r25_assertion_test.go
 c53b1eba5c4dad92238a6e197c62b8606c1f5b59d8ac791a30ec082fd9331da0  ./feature-drift-platform/apps/model-registry-service/r27_performance_spec_integration_test.go
-3ebb1e46fa597524e01f5a259c9c3e6d26b1b8390b190bed181f01a2e80a8ba8  ./feature-drift-platform/apps/model-registry-service/r27_performance_spec_test.go
+a635cb3da519aff6e351f4b9fb55fc4b0fb8a10ec48b1ea0289847b0b738c0e9  ./feature-drift-platform/apps/model-registry-service/r27_performance_spec_test.go
 4d771490fd6e36fe5f14a970e38728cacd2e0c3da2efed3fc69d38680371f753  ./feature-drift-platform/apps/model-registry-service/r7_validation_test.go
 33e1685c291a4c832921a2f2b38ff9c703c56f3e542821dbfb902cceb390ade5  ./feature-drift-platform/apps/model-registry-service/rbac.go
 a29d083e7e412de19f4c8772568d266a2203cbb0bfe7c02e3dc128ddfd0bc254  ./feature-drift-platform/apps/model-registry-service/repository.go
@@ -259,7 +259,7 @@ ceca025145a3587ecca59e144890d9a991c2cb378c4d11a3f93b9de8d771f4d6  ./feature-drif
 0dfc21f5d2fd074bb8d5b9e8f693b93c795e252291bea7bfad6ec50a1c8a0847  ./feature-drift-platform/docs/architecture/ADR-0014-browser-login.md
 45fa87fb9721f4e543de8b8d27b254e2c94ccfa2c3980bcec0ff67679688c73a  ./feature-drift-platform/docs/architecture/ADR-0015-tenant-assertions.md
 8d35a429449b3430058140097af276dedb0552654b30e4f063f2d011dd590a01  ./feature-drift-platform/docs/architecture/ADR-0016-batch-reconciliation.md
-ddaa08ea73e1fca557b354d3dc74745ba5ffa379e870b14b69248df145d90edc  ./feature-drift-platform/docs/architecture/ADR-0017-ground-truth-concept-drift.md
+38ee88a4b3b4e92bc692561a664f6aac296a4005309bd2130e02bf69f449a8e4  ./feature-drift-platform/docs/architecture/ADR-0017-ground-truth-concept-drift.md
 6fb617ea7b947edb3e13f709037011a14bc6ef5eb3c10ffa44993e0cc707e38e  ./feature-drift-platform/docs/architecture/Feature_Drift_Detection_Platform_EDD.md
 996282ca6e5a82de8402c888ae4afe16fea4f4e7e31991a1d82dd0213d2d134c  ./feature-drift-platform/docs/architecture/README.md
 de669186a1df202ff7ec4ba4c825fb4bc1d7456a34959d3007146c16cbdd193d  ./feature-drift-platform/docs/architecture/Task_19_Decision_Addendum.md
@@ -273,7 +273,7 @@ cb219cab1292567d03eafbb8e7704afe8461d60af8dfad4e77e61cc0e04b9473  ./feature-drif
 4cbf0017ddd6869d79fcc442602db4dc9165fb2433a80fbaec947bccfde35fb3  ./feature-drift-platform/infra/ci-cd/README.md
 962aa1020696350b518494218936245d12bac4546e1b883cebf098d03e5fe0c7  ./feature-drift-platform/infra/kubernetes/README.md
 3e736e11460f33262b9b0c8e0d26f703e200ed78e88f6779f1c7c7f144f1e0b4  ./feature-drift-platform/infra/terraform/README.md
-bbc3cb56f43af6fee96ba61a9f9902cd69445c48927f553039380fef9ce380d1  ./feature-drift-platform/packages/audit/README.md
+52ab408c184228a55923be159e712cdaa34a86fa2d85f51c3e1febeb1d1518a8  ./feature-drift-platform/packages/audit/README.md
 272407fda504e4fbba34e13ff062d8a71a6ec89318511a575d98a73b5fb66c61  ./feature-drift-platform/packages/audit/alert_actions_test.go
 3c64971451f444edd7df351fe2ae95dffad616da346f9e37659d5b8f418e1fde  ./feature-drift-platform/packages/audit/audit.go
 a22dbffdbe4bca9ad149769013d09e0ee86097daffaf3dcaf1c1d53e594a1d65  ./feature-drift-platform/packages/audit/audit_test.go
@@ -285,8 +285,8 @@ e40a97ee490c44163b1a9605c428a5e02129ed712271b2bc6ce5debf7a456906  ./feature-drif
 c69785a1fb5dffe6a18e68094edb3c45c40524c5c7fc88b6ad2dcd76ffb05fe1  ./feature-drift-platform/packages/audit/go.sum
 6d8eabe985f7d1c63497bf007af363de244cfe5d25875665cd2a439856741bc7  ./feature-drift-platform/packages/audit/integration_test.go
 6274d4c90b0c17858038a1f4616b8393d3a41185ac5430e7a6d9c456067b44e6  ./feature-drift-platform/packages/audit/notification_actions_test.go
-f0daf0619d351e035ffe512223e6d402407b40c46be8a5b222dbb53cd312dd0e  ./feature-drift-platform/packages/audit/redaction_test.go
-56212b36820acd5c93d8d93e30612e5eaac55cef828df54dcefee13304723b42  ./feature-drift-platform/packages/audit/schema.go
+513a1909c759999f2a5ce07ab15c22b54bd02ac4d8394a19c261cd11fa637b5f  ./feature-drift-platform/packages/audit/redaction_test.go
+126c3324948ca478424009f916aeb34580ef13280d061952364ca4e577452650  ./feature-drift-platform/packages/audit/schema.go
 a02f87590d1f696af36402fdc2a53b6346395269d69d5cb8497171706787e08b  ./feature-drift-platform/packages/audit/sensitive_error_test.go
 cecefacd5355f924038bfbd9eae1a4ff9b2e201276063d510c358b9b0da2b884  ./feature-drift-platform/packages/audit/validate.go
 45f1d0f72b6bb497479be84a041f088c6b0d990f4d638960edccfa211de33b75  ./feature-drift-platform/packages/auth-middleware/README.md

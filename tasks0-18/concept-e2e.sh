@@ -128,8 +128,10 @@ def files(prefix):
 def val(v):
     return {"boolean": v["boolean"], "categorical": v["categorical"], "numeric": v["numeric"]}.get(v["kind"])
 preds, labels = {}, defaultdict(dict)
+# Only the needed columns: other TIMESTAMP(NANOS) columns (observed_at) do not convert to datetime.
 for p in files(""):
-    t = pq.ParquetFile(s3.open_input_file(p)).read()
+    t = pq.ParquetFile(s3.open_input_file(p)).read(
+        columns=["event_id", "model_version_id", "occurred_at", "prediction", "has_ground_truth", "ground_truth_labels"])
     ns = t.column("occurred_at").cast(pa.int64()).to_pylist()
     for k, r in enumerate(t.drop_columns(["occurred_at"]).to_pylist()):
         if r["model_version_id"] != version:
@@ -142,7 +144,8 @@ for p in files(""):
                 if cur is None or (ns[k], -1, -1) > cur[0]:
                     labels[r["event_id"]][v["name"]] = ((ns[k], -1, -1), val(v))
 for p in files("ground_truth/"):
-    t = pq.ParquetFile(s3.open_input_file(p)).read()
+    t = pq.ParquetFile(s3.open_input_file(p)).read(
+        columns=["model_version_id", "prediction_event_id", "labels", "occurred_at", "kafka_partition", "kafka_offset"])
     ns = t.column("occurred_at").cast(pa.int64()).to_pylist()
     for k, r in enumerate(t.drop_columns(["occurred_at"]).to_pylist()):
         if r["model_version_id"] != version:

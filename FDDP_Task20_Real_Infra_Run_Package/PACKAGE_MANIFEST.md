@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r34 (2026-12-18, owner-approved):** fixes for GitHub run #33 (see `CHANGELOG_r34.md`): the audit allowlist accepts `performance_spec` and its update action; a registry test of the real audit payloads. The checkpoint tree is still 554 files.
+
 > **r32 (2026-12-15, owner-approved):** Task 27, ground truth and concept drift (see `CHANGELOG_r32.md`): POST /v1/ground-truth and `ground_truth.raw`, the archival worker's `ground_truth` mode, `performance_spec` (`0028`), the batch worker's ConceptDay, `timeseries/0007`, concept metric names on the drift endpoint, ADR-0017. The verification kits do not use the label path. The checkpoint tree is now 554 files.
 
 > **r30 (2026-12-15, owner-approved):** Task 26 close-out, docs only (see `CHANGELOG_r30.md`): ADR-0016 Accepted, `0027` and `timeseries/0006` approved for deployment, Task 26 complete. The checkpoint tree is still 537 files.
@@ -75,7 +77,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `b979a755f9c60e1d5126d27fff8daa88d0ce5fb43696888876ca73697218d43b` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `f2ca341aaee5da2b2c151af8672618fe074d8ad63b5a5402698afcd1c40a8210` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 
