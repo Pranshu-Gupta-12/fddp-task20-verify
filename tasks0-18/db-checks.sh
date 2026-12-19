@@ -129,6 +129,7 @@ case "$ID" in
     exp=$(printf '%s\n' \
       fddp_registry:tenants:SELECT fddp_registry:models:SELECT fddp_registry:models:INSERT fddp_registry:model_versions:SELECT \
       fddp_registry:model_versions:INSERT fddp_registry:model_versions:UPDATE fddp_registry:audit_outbox:INSERT \
+      fddp_registry:baselines:SELECT fddp_registry:reprocess_jobs:SELECT fddp_registry:reprocess_jobs:INSERT \
       fddp_ingestion:tenants:SELECT fddp_ingestion:model_versions:SELECT \
       fddp_baseline:tenants:SELECT fddp_baseline:baselines:SELECT fddp_baseline:baselines:INSERT fddp_baseline:model_versions:SELECT fddp_baseline:audit_outbox:INSERT \
       fddp_query:tenants:SELECT fddp_query:model_versions:SELECT \
@@ -376,6 +377,135 @@ case "$ID" in
       if inT "SELECT count(*) FROM metrics_concept_series($bad)" >/dev/null 2>&1; then echo "metrics_concept_series($bad) accepted"; exit 1; fi
     done
     echo "concept rows: replaced per day and kind, tenant-checked, names, values, counts and days bounded; series tenant-checked, concept names, at most 366 days; EXECUTE for fddp_metrics_batch only" ;;
+  db-0029-backfill)  # Task 28: reprocess_jobs (RLS + restrictive policy), the registry's and query's narrow grants, fddp_backfill definer-only; fail-closed
+    CUT="fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification"
+    want "$(q "SELECT relrowsecurity FROM pg_class WHERE oid = 'reprocess_jobs'::regclass")" t
+    want "$(q "SELECT count(*) FROM pg_policies WHERE tablename = 'reprocess_jobs' AND policyname = 'tenant_isolation' AND qual LIKE '%app.tenant_id%'")" 1
+    want "$(q "SELECT count(*) FROM pg_policies WHERE tablename = 'reprocess_jobs' AND policyname = 'tenant_assertion' AND permissive = 'RESTRICTIVE' AND roles @> string_to_array('$CUT', ' ')::name[]")" 1
+    want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname = 'fddp_backfill'")" t
+    want "$(q "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = 'fddp_backfill'")" 0
+    want "$(q "SELECT coalesce(string_agg(c.relname || ':' || p, ' ' ORDER BY c.relname, p), '') FROM pg_class c,
+                 unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
+               WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('fddp_backfill', c.oid, p)")" ""
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('fddp_backfill', oid, 'EXECUTE')")" \
+      "backfill_claim_jobs backfill_expired_jobs backfill_job_finish backfill_job_inputs backfill_job_progress backfill_mark_purged backfill_running_jobs"
+    want "$(q "SELECT bool_or(has_function_privilege(r, 'backfill_claim_jobs(integer)', 'EXECUTE')) FROM unnest(ARRAY['fddp_app','fddp_registry','fddp_batch','fddp_gateway','fddp_query']) r")" f
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'reprocess_jobs'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_registry', 'reprocess_jobs', attname, 'UPDATE')")" "cancel_requested,expires_at,finished_at,status"
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'reprocess_jobs'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_query', 'reprocess_jobs', attname, 'SELECT')")" "id,model_version_id,tenant_id"
+    want "$(q "SELECT has_table_privilege('fddp_registry', 'reprocess_jobs', 'DELETE') OR has_table_privilege('fddp_query', 'reprocess_jobs', 'SELECT')")" f
+    as() { PGUSER=fddp_backfill PGPASSWORD=fddp_backfill_local_only psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    STATS='{"format_version":1,"features":{}}'
+    mk() {  # mk <name> -> "tenant model version baseline"
+      local t m v b
+      t=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), '$1', 'standard', 'us-east-1') RETURNING id")
+      m=$(q "INSERT INTO models (tenant_id, name) VALUES ('$t', 'm') RETURNING id")
+      v=$(q "INSERT INTO model_versions (model_id, tenant_id, version_label, feature_schema, status) VALUES ('$m', '$t', 'v1', '{\"x\":\"number\"}', 'active') RETURNING id")
+      b=$(q "INSERT INTO baselines (model_version_id, tenant_id, type, reference_pointer) VALUES ('$v', '$t', 'static', 's3://b/k') RETURNING id")
+      q "UPDATE baselines SET computed_stats = '$STATS' WHERE id = '$b'" >/dev/null
+      echo "$t $m $v $b"
+    }
+    read -r T TM TV TB <<<"$(mk f28-t)"; read -r T2 T2M T2V T2B <<<"$(mk f28-t2)"; read -r S SM SV SB <<<"$(mk f28-s)"
+    q "UPDATE tenants SET status = 'suspended' WHERE id = '$S'" >/dev/null
+    job() { q "INSERT INTO reprocess_jobs (tenant_id, model_id, model_version_id, baseline_id, from_day, to_day, days_total, created_at)
+               VALUES ('$1', '$2', '$3', '$4', current_date - 3, current_date - 1, 3, now() - make_interval(secs => $5)) RETURNING id"; }
+    J1=$(job "$T" "$TM" "$TV" "$TB" 30); J2=$(job "$T" "$TM" "$TV" "$TB" 20); J3=$(job "$T2" "$T2M" "$T2V" "$T2B" 10); J4=$(job "$S" "$SM" "$SV" "$SB" 40)
+    cleanup() { for x in "$T" "$T2" "$S"; do q "DELETE FROM reprocess_jobs WHERE tenant_id = '$x'; DELETE FROM baselines WHERE tenant_id = '$x'; DELETE FROM model_versions WHERE tenant_id = '$x'; DELETE FROM models WHERE tenant_id = '$x'; DELETE FROM tenants WHERE id = '$x'" >/dev/null; done; }
+    trap cleanup EXIT
+    # claims: oldest first, one running job per tenant, suspended tenants skipped
+    want "$(as -c "SELECT string_agg(job_id::text, ' ' ORDER BY job_id) FROM backfill_claim_jobs(64) WHERE tenant_id IN ('$T','$T2','$S')")" "$(printf '%s\n' "$J1" "$J3" | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+    want "$(as -c "SELECT count(*) FROM backfill_claim_jobs(64) WHERE tenant_id IN ('$T','$T2','$S')")" 0
+    want "$(as -c "SELECT count(*) FROM backfill_running_jobs() WHERE job_id IN ('$J1','$J3')")" 2
+    want "$(as -c "SELECT baseline_id || '|' || (computed_stats IS NOT NULL) || '|' || days_done || '|' || status || '|' || coalesce(raw_archive_days::text, 'none') FROM backfill_job_inputs('$J1')")" "$TB|true|0|running|none"
+    q "UPDATE tenants SET retention_policy = '{\"version\":1,\"raw_archive_days\":30}' WHERE id = '$T'" >/dev/null
+    want "$(as -c "SELECT raw_archive_days FROM backfill_job_inputs('$J1')")" 30
+    want "$(as -c "SELECT backfill_job_progress('$J1', 1)")" f
+    want "$(as -c "SELECT coalesce(backfill_job_progress('$J2', 1)::text, 'null')")" null  # not running
+    q "UPDATE reprocess_jobs SET cancel_requested = true WHERE id = '$J1'" >/dev/null
+    want "$(as -c "SELECT backfill_job_progress('$J1', 2)")" t
+    want "$(as -c "SELECT backfill_job_progress('$J1', 1)" >/dev/null; q "SELECT days_done FROM reprocess_jobs WHERE id = '$J1'")" 2  # never backwards
+    for bad in "'$J1', 'failed', NULL, NULL, 90" "'$J1', 'completed', 'x', NULL, 90" "'$J1', 'done', NULL, NULL, 90" "'$J1', 'completed', NULL, NULL, 0"; do
+      if as -c "SELECT backfill_job_finish($bad)" >/dev/null 2>&1; then echo "backfill_job_finish($bad) accepted"; exit 1; fi
+    done
+    want "$(as -c "SELECT backfill_job_finish('$J1', 'failed', 'day_failed', current_date - 2, 90)")" t
+    want "$(q "SELECT status || '|' || error_code || '|' || (finished_at IS NOT NULL) || '|' || (expires_at > now() + interval '89 days')  FROM reprocess_jobs WHERE id = '$J1'")" "failed|day_failed|true|true"
+    want "$(as -c "SELECT backfill_job_finish('$J1', 'completed', NULL, NULL, 90)")" f  # only from running
+    want "$(as -c "SELECT string_agg(job_id::text, ' ') FROM backfill_claim_jobs(64) WHERE tenant_id = '$T'")" "$J2"
+    # expiry
+    q "UPDATE reprocess_jobs SET expires_at = now() - interval '1 minute' WHERE id = '$J1'" >/dev/null
+    want "$(as -c "SELECT count(*) FROM backfill_expired_jobs(1000) WHERE job_id = '$J1'")" 1
+    want "$(as -c "SELECT backfill_mark_purged(ARRAY['$J1']::uuid[])")" 1
+    want "$(as -c "SELECT count(*) FROM backfill_expired_jobs(1000) WHERE job_id = '$J1'")" 0
+    for sql in "SELECT * FROM backfill_claim_jobs(0)" "SELECT * FROM backfill_claim_jobs(65)" "SELECT 1 FROM reprocess_jobs LIMIT 1" \
+               "SELECT 1 FROM baselines LIMIT 1" "UPDATE reprocess_jobs SET status = 'completed' WHERE id = '$J2'"; do
+      if as -c "$sql" >/dev/null 2>&1; then echo "fddp_backfill can: $sql"; exit 1; fi
+    done
+    # the table refuses inconsistent rows, whoever writes them
+    for vals in "current_date - 3, current_date - 1, 2" "current_date - 1, current_date - 3, 3" "current_date - 400, current_date, 401"; do
+      if q "INSERT INTO reprocess_jobs (tenant_id, model_id, model_version_id, baseline_id, from_day, to_day, days_total) VALUES ('$T', '$TM', '$TV', '$TB', $vals)" >/dev/null 2>&1; then
+        echo "reprocess_jobs accepted ($vals)"; exit 1; fi
+    done
+    if q "UPDATE reprocess_jobs SET status = 'bogus' WHERE id = '$J4'" >/dev/null 2>&1; then echo "status bogus accepted"; exit 1; fi
+    if q "UPDATE reprocess_jobs SET status = 'cancelled' WHERE id = '$J4'" >/dev/null 2>&1; then echo "cancelled without finished_at accepted"; exit 1; fi
+    S2=f28_failclosed_$$
+    q "DROP DATABASE IF EXISTS $S2" >/dev/null; q "CREATE DATABASE $S2" >/dev/null
+    restore() { cleanup; q "ALTER ROLE fddp_backfill NOCREATEDB" >/dev/null; q "DROP DATABASE IF EXISTS $S2" >/dev/null; }
+    trap restore EXIT
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0029_*) break ;; esac
+      PGDATABASE=$S2 psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE fddp_backfill CREATEDB" >/dev/null
+    if PGDATABASE=$S2 psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0029_backfill.sql >/tmp/f28-fc.log 2>&1; then
+      echo "0029 applied despite an unsafe fddp_backfill"; exit 1; fi
+    grep -q "fddp_backfill exists with an unsafe attribute" /tmp/f28-fc.log || { echo "unexpected error: $(tail -2 /tmp/f28-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S2 q "SELECT to_regclass('reprocess_jobs') IS NULL")" t
+    echo "reprocess_jobs: RLS + restrictive policy for the six; registry UPDATE of status/cancel/finish/expiry only, query reads id/tenant/version; fddp_backfill definer functions only (claims one per active tenant, progress forward, outcome once, expiry); unsafe role stops 0029" ;;
+  ts-0008-reprocess)  # Task 28: drift_metrics_reprocess written only through definer functions by fddp_metrics_backfill, tenant-checked, exact per job-day; the reader only through the view
+    tq() { PGPORT=5433 PGDATABASE=fddp_metrics q "$1"; }
+    tas() { local r=$1; shift; PGPORT=5433 PGDATABASE=fddp_metrics PGUSER=$r PGPASSWORD="${r}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    want "$(tq "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name = 'drift_metrics_reprocess'")" 1
+    want "$(tq "SELECT relrowsecurity FROM pg_class WHERE oid = 'drift_metrics_reprocess'::regclass")" t
+    want "$(tq "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname = 'fddp_metrics_backfill'")" t
+    for r in fddp_metrics_backfill fddp_metrics_batch fddp_metrics_app fddp_metrics_reader; do
+      want "$(tq "SELECT has_table_privilege('$r','drift_metrics_reprocess','SELECT') OR has_table_privilege('$r','drift_metrics_reprocess','INSERT') OR has_table_privilege('$r','drift_metrics_reprocess','UPDATE') OR has_table_privilege('$r','drift_metrics_reprocess','DELETE')")" f
+    done
+    for tb in drift_metrics drift_metrics_rollups; do
+      want "$(tq "SELECT has_table_privilege('fddp_metrics_backfill','$tb','SELECT') OR has_table_privilege('fddp_metrics_backfill','$tb','INSERT')")" f
+    done
+    want "$(tq "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND proname LIKE 'metrics\\_%' AND has_function_privilege('fddp_metrics_backfill', oid, 'EXECUTE')")" "metrics_reprocess_purge metrics_reprocess_replace_day"
+    want "$(tq "SELECT has_function_privilege('fddp_metrics_batch','metrics_reprocess_purge(uuid[])','EXECUTE') OR has_function_privilege('fddp_metrics_reader','metrics_reprocess_purge(uuid[])','EXECUTE')")" f
+    want "$(tq "SELECT has_table_privilege('fddp_metrics_reader','drift_metrics_reprocess_reader_v','SELECT')")" t
+    T=$(tq "SELECT gen_random_uuid()"); O=$(tq "SELECT gen_random_uuid()"); V=$(tq "SELECT gen_random_uuid()"); J=$(tq "SELECT gen_random_uuid()"); B=$(tq "SELECT gen_random_uuid()")
+    cleanup() { tq "DELETE FROM drift_metrics_reprocess WHERE model_version_id = '$V'" >/dev/null; }
+    trap cleanup EXIT
+    D="date_trunc('day', now(), 'UTC') - interval '1 day'"
+    inT() { tas fddp_metrics_backfill -c "BEGIN" -c "SELECT set_config('app.tenant_id', '$T', true)" -c "$1" -c "COMMIT"; }
+    rp() { echo "SELECT metrics_reprocess_replace_day($1)"; }
+    A3="ARRAY['x','x','x'], ARRAY['psi','psi','psi'], ARRAY['5m','1h','1d'], ARRAY[$D, $D, $D], ARRAY[0.1,0.2,0.3]::float8[], ARRAY[5,50,500]::bigint[]"
+    inT "$(rp "'$T','$J','$V','$B',$D,$A3")" >/dev/null
+    want "$(tq "SELECT string_agg(resolution || ':' || value || ':' || sample_count || ':' || (window_end - window_start), ' ' ORDER BY resolution) FROM drift_metrics_reprocess WHERE job_id = '$J'")" "1d:0.3:500:1 day 1h:0.2:50:01:00:00 5m:0.1:5:00:05:00"
+    # a recomputed job-day is exact
+    inT "$(rp "'$T','$J','$V','$B',$D,ARRAY['x'],ARRAY['ks'],ARRAY['1d'],ARRAY[$D],ARRAY[0.4]::float8[],ARRAY[9]::bigint[]")" >/dev/null
+    want "$(tq "SELECT string_agg(metric_type || ':' || value, ' ') FROM drift_metrics_reprocess WHERE job_id = '$J'")" "ks:0.4"
+    for bad in "'$O','$J','$V','$B',$D,ARRAY['x'],ARRAY['psi'],ARRAY['1d'],ARRAY[$D],ARRAY[0.1]::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$J','$O','$B',$D,ARRAY['x'],ARRAY['psi'],ARRAY['1d'],ARRAY[$D],ARRAY[0.1]::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$J','$V','$B',$D,ARRAY['x'],ARRAY['accuracy'],ARRAY['1d'],ARRAY[$D],ARRAY[0.1]::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$J','$V','$B',$D,ARRAY['x'],ARRAY['psi'],ARRAY['2h'],ARRAY[$D],ARRAY[0.1]::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$J','$V','$B',$D,ARRAY['x'],ARRAY['psi'],ARRAY['1h'],ARRAY[$D + interval '1 day'],ARRAY[0.1]::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$J','$V','$B',$D,ARRAY['x'],ARRAY['psi'],ARRAY['1d'],ARRAY[$D],ARRAY['NaN']::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$J','$V','$B',$D,ARRAY['x'],ARRAY['psi'],ARRAY['1d'],ARRAY[$D],ARRAY[0.1]::float8[],ARRAY[-1]::bigint[]" \
+               "'$T','$J','$V','$B',$D + interval '1 hour',ARRAY['x'],ARRAY['psi'],ARRAY['1h'],ARRAY[$D + interval '1 hour'],ARRAY[0.1]::float8[],ARRAY[1]::bigint[]" \
+               "'$T','$J','$V','$B',$D,ARRAY['x','y'],ARRAY['psi'],ARRAY['1d'],ARRAY[$D],ARRAY[0.1]::float8[],ARRAY[1]::bigint[]"; do
+      if inT "$(rp "$bad")" >/dev/null 2>&1; then echo "metrics_reprocess_replace_day($bad) accepted"; exit 1; fi
+    done
+    if tas fddp_metrics_backfill -c "$(rp "'$T','$J','$V','$B',$D,ARRAY['x'],ARRAY['psi'],ARRAY['1d'],ARRAY[$D],ARRAY[0.1]::float8[],ARRAY[1]::bigint[]")" >/dev/null 2>&1; then
+      echo "metrics_reprocess_replace_day without a tenant accepted"; exit 1; fi
+    if tas fddp_metrics_backfill -c "SELECT 1 FROM drift_metrics_reprocess LIMIT 1" >/dev/null 2>&1; then echo "fddp_metrics_backfill reads the table"; exit 1; fi
+    if tas fddp_metrics_reader -c "SELECT 1 FROM drift_metrics_reprocess LIMIT 1" >/dev/null 2>&1; then echo "the reader reads the table"; exit 1; fi
+    want "$(tas fddp_metrics_reader -c "SELECT count(*) FROM drift_metrics_reprocess_reader_v")" 0  # no verified tenant
+    want "$(tas fddp_metrics_backfill -c "SELECT metrics_reprocess_purge(ARRAY['$J']::uuid[])")" 1
+    want "$(tq "SELECT count(*) FROM drift_metrics_reprocess WHERE job_id = '$J'")" 0
+    echo "reprocess rows: hypertable with RLS; written per job-day exactly through definer functions, tenant-checked, one version per job, rows inside the day, data-drift names, bounded; purge by job; reader only through the view" ;;
   ts-migrate)
     (cd "$R" && TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_USER=fddp_dev TIMESCALE_PASSWORD=fddp_dev_local_only TIMESCALE_DB=fddp_metrics bash packages/db-schema/timeseries/migrate.sh)
     want "$(PGPORT=5433 PGDATABASE=fddp_metrics q "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name='drift_metrics'")" 1 ;;
