@@ -246,7 +246,7 @@ case "$ID" in
                WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('fddp_batch', c.oid, p)")" ""
     want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'baselines'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_batch', 'baselines', attname, 'SELECT')")" "computed_stats,created_at,id,model_version_id,tenant_id"
     # Task 27 (0028) adds list_concept_targets for the same login.
-    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('fddp_batch', oid, 'EXECUTE')")" "list_batch_targets list_concept_targets"
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('fddp_batch', oid, 'EXECUTE')")" "concept_enqueue list_batch_targets list_concept_targets"  # + Task 29 (0030)
     want "$(q "SELECT has_function_privilege('fddp_app', 'list_batch_targets()', 'EXECUTE') OR has_function_privilege('fddp_gateway', 'list_batch_targets()', 'EXECUTE')")" f
     as() { PGUSER=fddp_batch PGPASSWORD=fddp_batch_local_only psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
     T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'b26-probe', 'standard', 'us-east-1') RETURNING id")
@@ -506,6 +506,52 @@ case "$ID" in
     want "$(tas fddp_metrics_backfill -c "SELECT metrics_reprocess_purge(ARRAY['$J']::uuid[])")" 1
     want "$(tq "SELECT count(*) FROM drift_metrics_reprocess WHERE job_id = '$J'")" 0
     echo "reprocess rows: hypertable with RLS; written per job-day exactly through definer functions, tenant-checked, one version per job, rows inside the day, data-drift names, bounded; purge by job; reader only through the view" ;;
+  db-0030-concept-queue)  # Task 29: concept_evaluation_queue (RLS), enqueue for fddp_batch only, claim/finish for fddp_alert_engine only; no table privilege
+    want "$(q "SELECT relrowsecurity FROM pg_class WHERE oid = 'concept_evaluation_queue'::regclass")" t
+    want "$(q "SELECT count(*) FROM pg_policies WHERE tablename = 'concept_evaluation_queue' AND policyname = 'tenant_isolation' AND qual LIKE '%app.tenant_id%'")" 1
+    want "$(q "SELECT bool_or(has_table_privilege(r, 'concept_evaluation_queue', p)) FROM unnest(ARRAY['fddp_app','fddp_batch','fddp_alert_engine','fddp_alert_rules','fddp_registry','fddp_query']) r,
+                 unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE']) p")" f
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND proname LIKE 'concept\\_%' AND has_function_privilege('fddp_alert_engine', oid, 'EXECUTE')")" "concept_queue_claim concept_queue_finish"
+    want "$(q "SELECT has_function_privilege('fddp_alert_engine', 'concept_enqueue(uuid,uuid,text,date,jsonb)', 'EXECUTE') OR has_function_privilege('fddp_batch', 'concept_queue_claim(integer)', 'EXECUTE') OR has_function_privilege('fddp_app', 'concept_enqueue(uuid,uuid,text,date,jsonb)', 'EXECUTE')")" f
+    asb() { PGUSER=fddp_batch PGPASSWORD=fddp_batch_local_only psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    ase() { PGUSER=fddp_alert_engine PGPASSWORD=fddp_alert_engine_local_only psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'm29-probe', 'standard', 'us-east-1') RETURNING id")
+    O=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'm29-other', 'standard', 'us-east-1') RETURNING id")
+    M=$(q "INSERT INTO models (tenant_id, name) VALUES ('$T', 'm') RETURNING id")
+    V=$(q "INSERT INTO model_versions (model_id, tenant_id, version_label, feature_schema, status) VALUES ('$M', '$T', 'v1', '{\"x\":\"number\"}', 'active') RETURNING id")
+    cleanup() { q "DELETE FROM concept_evaluation_queue WHERE tenant_id IN ('$T','$O'); DELETE FROM model_versions WHERE tenant_id = '$T'; DELETE FROM models WHERE tenant_id = '$T'; DELETE FROM tenants WHERE id IN ('$T','$O')" >/dev/null; }
+    trap cleanup EXIT
+    D="current_date - 1"
+    want "$(asb -c "SELECT concept_enqueue('$T', '$V', 'y', $D, '{\"accuracy\": 0.5, \"cusum_accuracy\": 6}')")" t
+    want "$(asb -c "SELECT concept_enqueue('$T', '$V', 'y', $D, '{\"cusum_accuracy\": 6, \"accuracy\": 0.5}')")" f  # same values, any key order
+    want "$(asb -c "SELECT concept_enqueue('$T', '$V', 'y', $D, '{\"accuracy\": 0.4}')")" t                        # a revision is new
+    for bad in "'$O', '$V', 'y', $D, '{\"accuracy\": 0.5}'" "'$T', '$V', 'y', $D, '{\"psi\": 0.5}'" "'$T', '$V', 'y', $D, '{\"accuracy\": \"x\"}'" \
+               "'$T', '$V', 'y', $D, '{}'" "'$T', '$V', '', $D, '{\"accuracy\": 0.5}'" "'$T', '$V', 'y', current_date - 500, '{\"accuracy\": 0.5}'" \
+               "'$T', '$V', 'y', $D, '[1]'"; do
+      if asb -c "SELECT concept_enqueue($bad)" >/dev/null 2>&1; then echo "concept_enqueue($bad) accepted"; exit 1; fi
+    done
+    # claims: oldest first, only unprocessed, then finished once
+    CL=$(ase -c "SELECT string_agg(id::text || ':' || attempts, ' ' ORDER BY id) FROM concept_queue_claim(100) WHERE tenant_id = '$T'")
+    [ "$(wc -w <<<"$CL")" = 2 ] || { echo "claimed: $CL"; exit 1; }
+    want "$(ase -c "SELECT count(*) FROM concept_queue_claim(100) WHERE tenant_id = '$T'")" 0  # claimed rows are not claimed again within 10 minutes
+    I1=$(cut -d' ' -f1 <<<"$CL" | cut -d: -f1); I2=$(cut -d' ' -f2 <<<"$CL" | cut -d: -f1)
+    want "$(ase -c "SELECT concept_queue_finish('$I1', NULL)")" t
+    want "$(ase -c "SELECT concept_queue_finish('$I1', NULL)")" f   # once
+    want "$(ase -c "SELECT concept_queue_finish('$I2', 'audit_rejected')")" t
+    if ase -c "SELECT concept_queue_finish('$I2', 'Bad Code')" >/dev/null 2>&1; then echo "a malformed error code was accepted"; exit 1; fi
+    want "$(q "SELECT count(*) || '|' || count(*) FILTER (WHERE error_code = 'audit_rejected') FROM concept_evaluation_queue WHERE tenant_id = '$T' AND processed_at IS NOT NULL")" "2|1"
+    # an expired claim is retried; at most 20 attempts
+    want "$(asb -c "SELECT concept_enqueue('$T', '$V', 'y', $D, '{\"accuracy\": 0.3}')")" t
+    want "$(ase -c "SELECT count(*) FROM concept_queue_claim(100) WHERE tenant_id = '$T'")" 1
+    q "UPDATE concept_evaluation_queue SET claimed_at = now() - interval '11 minutes' WHERE tenant_id = '$T' AND processed_at IS NULL" >/dev/null
+    want "$(ase -c "SELECT attempts FROM concept_queue_claim(100) WHERE tenant_id = '$T'")" 2
+    q "UPDATE concept_evaluation_queue SET claimed_at = now() - interval '11 minutes', attempts = 20 WHERE tenant_id = '$T' AND processed_at IS NULL" >/dev/null
+    want "$(ase -c "SELECT count(*) FROM concept_queue_claim(100) WHERE tenant_id = '$T'")" 0
+    for sql in "SELECT 1 FROM concept_evaluation_queue LIMIT 1" "SELECT * FROM concept_queue_claim(0)" "SELECT * FROM concept_queue_claim(101)"; do
+      if ase -c "$sql" >/dev/null 2>&1; then echo "fddp_alert_engine can: $sql"; exit 1; fi
+    done
+    if asb -c "SELECT 1 FROM concept_evaluation_queue LIMIT 1" >/dev/null 2>&1; then echo "fddp_batch reads the queue"; exit 1; fi
+    echo "concept_evaluation_queue: RLS; enqueue for fddp_batch only (concept names, finite numbers, the tenant's version, days within 400; same values once); claim/finish for fddp_alert_engine only (oldest first, expired claims retried, at most 20 attempts, finished once); no table privilege" ;;
   ts-migrate)
     (cd "$R" && TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_USER=fddp_dev TIMESCALE_PASSWORD=fddp_dev_local_only TIMESCALE_DB=fddp_metrics bash packages/db-schema/timeseries/migrate.sh)
     want "$(PGPORT=5433 PGDATABASE=fddp_metrics q "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name='drift_metrics'")" 1 ;;
