@@ -30,7 +30,9 @@ VECTOR_TOKEN = ("v1.test-k1.eyJ0aWQiOiIxMTExMTExMS0yMjIyLTMzMzMtNDQ0NC01NTU1NTU1
                 "X3F1ZXJ5IiwiaWF0IjoxNzAwMDAwMDAwLCJleHAiOjE3MDAwMDAwNjAsImp0aSI6IkFBRUNBd1FGQmdjSUNRb0xEQTBPRHcifQ."
                 "IXHNPSLA-DXosyuvZSxrtj4CzKobT7zyN4RcFL-YkDI")
 CUT_OVER = ["fddp_registry", "fddp_ingestion", "fddp_baseline", "fddp_query", "fddp_alert_rules", "fddp_notification"]
-OLD_PATH = ["fddp_app", "fddp_notification_router", "fddp_stream", "fddp_alert_engine", "fddp_dispatch"]
+OLD_PATH = ["fddp_app", "fddp_alert_engine"]
+# Task 30 (0031, ADR-0020): no table privilege, definer functions only.
+NARROWED = ["fddp_notification_router", "fddp_stream", "fddp_dispatch"]
 
 
 def b64u(b: bytes) -> str:
@@ -264,11 +266,14 @@ INSERT INTO notification_channels (id, tenant_id, type, config, verified) VALUES
     check("metrics writer (not cut over) has no part in the verifier", w in ("f", ""))
 
     # 4. Logins left on app.tenant_id (owner decisions A2, A3) still work.
-    for login, t in (("fddp_app", "models"), ("fddp_notification_router", "notification_channels"),
-                     ("fddp_stream", "baselines"), ("fddp_alert_engine", "model_versions"),
-                     ("fddp_dispatch", "notification_channels")):
+    for login, t in (("fddp_app", "models"), ("fddp_alert_engine", "model_versions")):
         _, n, _ = psql(login, f"BEGIN; SET LOCAL app.tenant_id = '{A}'; SELECT count(*) FROM {t}; COMMIT;")
         check(f"{login} (not cut over): app.tenant_id still opens {t}", n not in ("", "0"))
+    # Task 30 (0031): the narrowed worker logins read no table, whatever app.tenant_id they set.
+    for login, t in (("fddp_notification_router", "notification_channels"), ("fddp_stream", "baselines"),
+                     ("fddp_dispatch", "notification_channels")):
+        rc, n, codes = psql(login, f"BEGIN; SET LOCAL app.tenant_id = '{A}'; SELECT count(*) FROM {t}; COMMIT;")
+        check(f"{login} (narrowed, 0031): app.tenant_id opens nothing in {t} (refused: {codes or 'no SQLSTATE'})", rc != 0 and n == "")
 
     # 5. Coverage: every RLS table with a tenant column that a cut-over login can reach has the
     #    restrictive policy for all six.

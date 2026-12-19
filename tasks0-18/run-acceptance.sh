@@ -133,7 +133,8 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
   # Task 25 (migration 0026): the notification router's own login.
   # Task 26 (migration 0027 / timeseries 0006): the batch worker's two logins.
   # Task 28 (migration 0029 / timeseries 0008): the backfill pool's two logins.
-  for r in fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway fddp_notification_router fddp_batch fddp_backfill; do
+  # Task 30 (migration 0031): notify-e2e runs the notification relay as its own login.
+  for r in fddp_notification_relay fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway fddp_notification_router fddp_batch fddp_backfill; do
     PG -d fddp -c "ALTER ROLE $r PASSWORD '${r}_local_only'" || return 1
   done &&
   PGPASSWORD=fddp_dev_local_only psql -X -q -h localhost -p 5433 -U fddp_dev -d fddp_metrics \
@@ -142,7 +143,7 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
 }
 step harness-roles role_passwords
 # Task 22 checks that need the role passwords (and, for ts-0004, the TSDB migrations).
-for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch db-0028-performance-spec ts-0007-concept db-0029-backfill ts-0008-reprocess db-0030-concept-queue; do
+for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch db-0028-performance-spec ts-0007-concept db-0029-backfill ts-0008-reprocess db-0030-concept-queue db-0031-worker-logins; do
   step "$c" bash "$H/db-checks.sh" "$c" "$R"
 done
 # Task 25 (migrations 0026, timeseries/0005, ADR-0015): one assertion key per run, loaded into both
@@ -282,6 +283,9 @@ step backfill-e2e bash "$H/backfill-e2e.sh" "$R" "$W/backfill" "$W/venv/bin/pyth
 
 # ---- 7h. Task 29: alerting on concept drift (pinned Temporal dev server + batch worker + alert engine) ----
 step concept-alert-e2e bash "$H/concept-alert-e2e.sh" "$R" "$W/concept-alert" "$W/venv/bin/python"
+
+# ---- 7i. Task 30: narrowed worker logins (alert engine → router → dispatch worker → TLS webhook; audit relay → sink) ----
+step notify-e2e bash "$H/notify-e2e.sh" "$R" "$W/notify" "$W/venv/bin/python"
 
 # ---- 8. dev stack down (Task 3), last ----
 stack_down() {

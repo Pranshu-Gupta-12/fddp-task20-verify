@@ -113,7 +113,9 @@ case "$ID" in
     done
     want "$(q "SELECT has_table_privilege('fddp_archive_retention','tenants','SELECT') OR has_table_privilege('fddp_archive_retention','baselines','SELECT')")" f
     want "$(q "SELECT has_table_privilege('fddp_baseline_stats','baselines','INSERT') OR has_table_privilege('fddp_baseline_stats','baselines','DELETE') OR has_table_privilege('fddp_baseline_stats','tenants','SELECT')")" f
-    want "$(q "SELECT has_column_privilege('fddp_baseline_stats','baselines','computed_stats','UPDATE') AND NOT has_column_privilege('fddp_baseline_stats','baselines','reference_pointer','UPDATE') AND NOT has_column_privilege('fddp_baseline_stats','baselines','tenant_id','UPDATE')")" t
+    # Task 30 (0031): the stats worker's column grants are gone; it writes only through its functions.
+    want "$(q "SELECT has_any_column_privilege('fddp_baseline_stats','baselines','SELECT, UPDATE') OR has_any_column_privilege('fddp_baseline_stats','model_versions','SELECT')")" f
+    want "$(q "SELECT has_function_privilege('fddp_baseline_stats','baseline_stats_done(uuid,uuid,jsonb,jsonb)','EXECUTE')")" t
     want "$(q "SELECT count(*) FROM pg_proc WHERE proname IN ('list_baselines_pending_stats','list_retention_policies') AND prosecdef")" 2 ;;
   db-0024-roles)  # Task 22: the nine service logins, safe and unprivileged as roles
     for r in $ROLES24; do
@@ -121,7 +123,7 @@ case "$ID" in
       want "$(q "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname='$r'")" 0
       want "$(q "SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname='$r'")" 0
     done ;;
-  db-0024-grant-matrix)  # Task 22: exactly the grants ADR-0012 lists, nothing more
+  db-0024-grant-matrix)  # Task 22: exactly the grants ADR-0012 lists, nothing more (Task 30, 0031: fddp_dispatch and fddp_stream have none)
     got=$(q "SELECT string_agg(x, ' ' ORDER BY x) FROM (
       SELECT r||':'||c.relname||':'||p AS x FROM unnest(string_to_array('$ROLES24', ' ')) r, pg_class c,
              unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
@@ -142,19 +144,15 @@ case "$ID" in
       fddp_alert_engine:alert_rules:SELECT fddp_alert_engine:model_versions:SELECT fddp_alert_engine:alerts:SELECT fddp_alert_engine:alerts:INSERT \
       fddp_alert_engine:alerts:UPDATE fddp_alert_engine:alert_rule_evaluations:SELECT fddp_alert_engine:alert_rule_evaluations:INSERT \
       fddp_alert_engine:alert_rule_evaluations:UPDATE fddp_alert_engine:alert_event_outbox:INSERT fddp_alert_engine:alert_engine_quarantine:INSERT \
-      fddp_alert_engine:audit_outbox:INSERT \
-      fddp_dispatch:notification_dispatches:SELECT fddp_dispatch:notification_dispatches:UPDATE fddp_dispatch:notification_channels:SELECT \
-      fddp_dispatch:notification_outbox:INSERT fddp_dispatch:notification_quarantine:INSERT \
-      fddp_stream:baselines:SELECT | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')
+      fddp_alert_engine:audit_outbox:INSERT | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')
     got=$(printf '%s\n' $got | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')
     [ "$got" = "$exp" ] || { echo "grant matrix differs"; diff <(tr ' ' '\n' <<<"$exp") <(tr ' ' '\n' <<<"$got"); exit 1; }
     # column-level: model_versions UPDATE only on tenant_id (lock-only) for baseline and alert rules
     for r in fddp_baseline fddp_alert_rules; do
       want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'model_versions'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('$r', 'model_versions', attname, 'UPDATE')")" tenant_id
     done
-    for r in fddp_notification fddp_dispatch; do
-      want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'notification_quarantine'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('$r', 'notification_quarantine', attname, 'SELECT')")" kafka_offset,kafka_partition,record_sha256,topic
-    done
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'notification_quarantine'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_notification', 'notification_quarantine', attname, 'SELECT')")" kafka_offset,kafka_partition,record_sha256,topic
+    want "$(q "SELECT has_any_column_privilege('fddp_dispatch', 'notification_quarantine', 'SELECT, INSERT, UPDATE')")" f
     want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'alert_engine_quarantine'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_alert_engine', 'alert_engine_quarantine', attname, 'SELECT')")" kafka_offset,kafka_partition,record_sha256,topic
     # alert_rules UPDATE only on tenant_id (lock-only) for the evaluator's rule lock (r17)
     want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'alert_rules'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_alert_engine', 'alert_rules', attname, 'UPDATE')")" tenant_id
@@ -172,8 +170,12 @@ case "$ID" in
       if as "$r" -c "BEGIN; SET LOCAL app.tenant_id = '$T'; DELETE FROM tenants WHERE id = '$T'; COMMIT;" >/dev/null 2>&1; then echo "$r can delete tenants"; exit 1; fi
     done
     for rt in fddp_registry:models fddp_ingestion:model_versions fddp_baseline:baselines fddp_query:model_versions fddp_alert_rules:alert_rules \
-              fddp_notification:notification_channels fddp_alert_engine:alerts fddp_dispatch:notification_dispatches fddp_stream:baselines; do
+              fddp_notification:notification_channels fddp_alert_engine:alerts; do
       want "$(as "${rt%%:*}" -c "BEGIN; SET LOCAL app.tenant_id = '$T'; SELECT count(*) FROM ${rt#*:}; COMMIT;" | grep -E '^[0-9]+$')" 0
+    done
+    # Task 30 (0031): the dispatch worker's and stream worker's logins read no table at all.
+    for rt in fddp_dispatch:notification_dispatches fddp_stream:baselines; do
+      if as "${rt%%:*}" -c "BEGIN; SET LOCAL app.tenant_id = '$T'; SELECT count(*) FROM ${rt#*:}; COMMIT;" >/dev/null 2>&1; then echo "${rt%%:*} reads ${rt#*:}"; exit 1; fi
     done
     q "DELETE FROM tenants WHERE id = '$T'" >/dev/null ;;
   db-0024-fail-closed)  # Task 22: an unsafe pre-existing login stops 0024 before any change
@@ -555,6 +557,129 @@ case "$ID" in
   ts-migrate)
     (cd "$R" && TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_USER=fddp_dev TIMESCALE_PASSWORD=fddp_dev_local_only TIMESCALE_DB=fddp_metrics bash packages/db-schema/timeseries/migrate.sh)
     want "$(PGPORT=5433 PGDATABASE=fddp_metrics q "SELECT count(*) FROM timescaledb_information.hypertables WHERE hypertable_name='drift_metrics'")" 1 ;;
+  db-0031-worker-logins)  # Task 30: five worker logins with no table privilege, only their own definer functions; probes with each password
+    W5="fddp_notification_router fddp_dispatch fddp_stream fddp_audit_writer fddp_baseline_stats"
+    for r in $W5; do
+      want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname = '$r'")" t
+      want "$(q "SELECT coalesce(string_agg(c.relname, ' ' ORDER BY c.relname), '') FROM pg_class c
+                  WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v','m','S')
+                    AND CASE WHEN c.relkind = 'S' THEN has_sequence_privilege('$r', c.oid, 'USAGE, SELECT, UPDATE')
+                             ELSE has_table_privilege('$r', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                                  OR has_any_column_privilege('$r', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES') END")" ""
+    done
+    # execute matrix over the 0031 functions (and 0022's discovery function)
+    FN="router_alert_known router_alert_channels router_create_dispatch dispatch_lock dispatch_channel dispatch_fail_unsent dispatch_claim dispatch_record dispatch_enqueue notification_quarantine_add stream_latest_baseline audit_pointer_add audit_sink_quarantine_add baseline_stats_schema baseline_stats_done baseline_stats_failed list_baselines_pending_stats"
+    can() { q "SELECT coalesce(string_agg(proname, ' ' ORDER BY proname), '') FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef
+                 AND proname = ANY (string_to_array('$FN', ' ')) AND has_function_privilege('$1', oid, 'EXECUTE')"; }
+    want "$(can fddp_notification_router)" "notification_quarantine_add router_alert_channels router_alert_known router_create_dispatch"
+    want "$(can fddp_dispatch)" "dispatch_channel dispatch_claim dispatch_enqueue dispatch_fail_unsent dispatch_lock dispatch_record notification_quarantine_add"
+    want "$(can fddp_stream)" "stream_latest_baseline"
+    want "$(can fddp_audit_writer)" "audit_pointer_add audit_sink_quarantine_add"
+    want "$(can fddp_baseline_stats)" "baseline_stats_done baseline_stats_failed baseline_stats_schema list_baselines_pending_stats"
+    want "$(can fddp_notification)" "notification_quarantine_add"
+    want "$(can fddp_app)" "baseline_stats_done baseline_stats_failed baseline_stats_schema dispatch_channel dispatch_claim dispatch_enqueue dispatch_fail_unsent dispatch_lock dispatch_record notification_quarantine_add router_alert_channels router_alert_known router_create_dispatch stream_latest_baseline"
+    for r in fddp_alert_engine fddp_registry fddp_query fddp_batch fddp_gateway; do want "$(can $r)" ""; done
+    # probes, each login with its own password only
+    as() { local r=$1; shift; PGUSER=$r PGPASSWORD="${r}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    refused() { if as "$1" -c "$2" >/dev/null 2>&1; then echo "$1 was allowed: $2"; exit 1; fi; }
+    T=$(q "SELECT gen_random_uuid()"); U=$(q "SELECT gen_random_uuid()")
+    q "INSERT INTO tenants (id, name, tier, region) VALUES ('$T', 'w30-t', 'standard', 'us-east-1'), ('$U', 'w30-u', 'standard', 'us-east-1')" >/dev/null
+    cleanup() { q "DELETE FROM notification_outbox WHERE tenant_id IN ('$T','$U'); DELETE FROM notification_dispatches WHERE tenant_id IN ('$T','$U');
+                   DELETE FROM alerts WHERE tenant_id IN ('$T','$U'); DELETE FROM alert_rules WHERE tenant_id IN ('$T','$U');
+                   DELETE FROM notification_channels WHERE tenant_id IN ('$T','$U'); DELETE FROM baselines WHERE tenant_id IN ('$T','$U');
+                   DELETE FROM model_versions WHERE tenant_id IN ('$T','$U'); DELETE FROM models WHERE tenant_id IN ('$T','$U');
+                   DELETE FROM tenants WHERE id IN ('$T','$U')" >/dev/null 2>&1 || true; }
+    trap cleanup EXIT
+    for x in "$T t" "$U u"; do
+      set -- $x
+      q "INSERT INTO models (id, tenant_id, name) VALUES ('$1', '$1', 'w30');
+         INSERT INTO model_versions (id, model_id, tenant_id, version_label, feature_schema, status) VALUES ('$1', '$1', '$1', 'v1', '{\"x\":\"number\"}', 'active');
+         INSERT INTO alert_rules (id, model_version_id, tenant_id, feature_name, metric_type, threshold, comparison, enabled) VALUES ('$1', '$1', '$1', 'x', 'psi', 0.2, 'gt', true);
+         INSERT INTO alerts (id, alert_rule_id, tenant_id, severity, status) VALUES ('$1', '$1', '$1', 'warning', 'new');
+         INSERT INTO notification_channels (id, tenant_id, type, config, verified) VALUES ('$1', '$1', 'email', '{\"recipient\":\"$2@example.com\"}', true);
+         INSERT INTO baselines (model_version_id, tenant_id, type, reference_pointer, computed_stats) VALUES ('$1', '$1', 'static', 's3://b/k', '{\"x\":{}}');
+         INSERT INTO baselines (model_version_id, tenant_id, type, reference_pointer) VALUES ('$1', '$1', 'static', 's3://b/pending')" >/dev/null
+    done
+    # router: only its own tenant's alert and channels; another tenant's channel refused; no table
+    want "$(as fddp_notification_router -c "SELECT router_alert_known('$T', '$T')")" t
+    want "$(as fddp_notification_router -c "SELECT router_alert_known('$T', '$U')")" f
+    want "$(as fddp_notification_router -c "SELECT count(*) FROM router_alert_channels('$T', '$U')")" 0
+    want "$(as fddp_notification_router -c "SELECT string_agg(id || ':' || type, ' ') FROM router_alert_channels('$T', '$T')")" "$T:email"
+    D1=$(q "SELECT gen_random_uuid()"); D2=$(q "SELECT gen_random_uuid()")
+    refused fddp_notification_router "SELECT router_create_dispatch('$D1', '$T', '$T', gen_random_uuid(), '$U', 'email', '{}', gen_random_uuid(), '\\x01')"
+    refused fddp_notification_router "SELECT router_create_dispatch('$D1', '$T', '$U', gen_random_uuid(), '$T', 'email', '{}', gen_random_uuid(), '\\x01')"
+    E1=$(q "SELECT gen_random_uuid()")
+    want "$(as fddp_notification_router -c "SELECT router_create_dispatch('$D1', '$T', '$T', '$E1', '$T', 'email', '{}', gen_random_uuid(), '\\x01')")" t
+    want "$(as fddp_notification_router -c "SELECT router_create_dispatch('$D2', '$T', '$T', '$E1', '$T', 'email', '{}', gen_random_uuid(), '\\x01')")" f  # same event and channel
+    want "$(q "SELECT count(*) FROM notification_outbox WHERE notification_id = '$D1' AND attempt_number = 1")" 1
+    for s in "SELECT count(*) FROM alerts" "SELECT count(*) FROM notification_channels" "INSERT INTO notification_quarantine (source, topic, kafka_partition, kafka_offset, reason, record_value, record_sha256) VALUES ('router', 't', 0, 0, 'r', '\\x01', repeat('a', 64))"; do
+      refused fddp_notification_router "BEGIN; SET LOCAL app.tenant_id = '$T'; $s; COMMIT;"
+    done
+    # dispatch: its tenant's dispatch only; the channel of that dispatch only, while sendable; transitions checked
+    want "$(as fddp_dispatch -c "SELECT count(*) FROM dispatch_lock('$U', '$D1')")" 0
+    want "$(as fddp_dispatch -c "SELECT count(*) FROM dispatch_channel('$U', '$D1')")" 0
+    want "$(as fddp_dispatch -c "SELECT type || ':' || (config->>'recipient') FROM dispatch_channel('$T', '$D1')")" "email:t@example.com"
+    want "$(as fddp_dispatch -c "SELECT dispatch_claim('$U', '$D1', 1000)")" f
+    refused fddp_dispatch "SELECT dispatch_record('$T', '$D1', 'delivered', 1, 'ok', NULL)"           # not in flight
+    want "$(as fddp_dispatch -c "SELECT dispatch_claim('$T', '$D1', 60000)")" t
+    want "$(as fddp_dispatch -c "SELECT dispatch_claim('$T', '$D1', 60000)")" f                        # live claim
+    refused fddp_dispatch "SELECT dispatch_record('$T', '$D1', 'sent', 1, 'ok', NULL)"
+    refused fddp_dispatch "SELECT dispatch_record('$T', '$D1', 'delivered', 2, 'ok', NULL)"           # wrong attempt
+    want "$(as fddp_dispatch -c "SELECT dispatch_record('$T', '$D1', 'pending', 1, 'http_500', 1000) > now()")" t
+    refused fddp_dispatch "SELECT dispatch_enqueue('$U', '$D1', gen_random_uuid(), 2, '\\x01', now())"
+    as fddp_dispatch -c "SELECT dispatch_enqueue('$T', '$D1', gen_random_uuid(), 2, '\\x01', now())" >/dev/null
+    want "$(as fddp_dispatch -c "SELECT dispatch_claim('$T', '$D1', 60000)")" t
+    want "$(as fddp_dispatch -c "SELECT dispatch_record('$T', '$D1', 'delivered', 2, 'http_2xx', NULL) IS NULL")" t
+    want "$(q "SELECT status || ':' || attempts || ':' || (delivered_at IS NOT NULL) FROM notification_dispatches WHERE id = '$D1'")" "delivered:2:true"
+    want "$(as fddp_dispatch -c "SELECT count(*) FROM dispatch_channel('$T', '$D1')")" 0               # final: no channel any more
+    want "$(as fddp_dispatch -c "SELECT dispatch_fail_unsent('$T', '$D1', 'x')")" f
+    as fddp_dispatch -c "SELECT notification_quarantine_add('worker', 'w30.probe', 0, 1, 'probe', '\\x01', repeat('b', 64), '', '')" >/dev/null
+    refused fddp_dispatch "SELECT notification_quarantine_add('relay', 'w30.probe', 0, 2, 'probe', '\\x01', repeat('c', 64), '', '')"
+    for s in "SELECT count(*) FROM notification_channels" "SELECT count(*) FROM notification_dispatches" "UPDATE notification_dispatches SET status = 'pending'"; do
+      refused fddp_dispatch "BEGIN; SET LOCAL app.tenant_id = '$T'; $s; COMMIT;"
+    done
+    # stream: the tenant's own baseline only
+    want "$(as fddp_stream -c "SELECT count(*) FROM stream_latest_baseline('$T', '$U')")" 0
+    want "$(as fddp_stream -c "SELECT computed_stats::text FROM stream_latest_baseline('$U', '$U')")" '{"x": {}}'
+    refused fddp_stream "BEGIN; SET LOCAL app.tenant_id = '$T'; SELECT count(*) FROM baselines; COMMIT;"
+    # baseline-stats: pending baselines of the given tenant only
+    BU=$(q "SELECT id FROM baselines WHERE tenant_id = '$U' AND stats_status = 'pending'")
+    want "$(as fddp_baseline_stats -c "SELECT baseline_stats_schema('$T', '$BU') IS NULL")" t
+    want "$(as fddp_baseline_stats -c "SELECT baseline_stats_failed('$T', '$BU', 'x')")" f
+    want "$(as fddp_baseline_stats -c "SELECT baseline_stats_schema('$U', '$BU')::text")" '{"x": "number"}'
+    want "$(as fddp_baseline_stats -c "SELECT baseline_stats_done('$U', '$BU', '{\"x\":{}}', NULL)")" t
+    want "$(as fddp_baseline_stats -c "SELECT baseline_stats_done('$U', '$BU', '{\"x\":{}}', NULL)")" f  # no longer pending
+    refused fddp_baseline_stats "BEGIN; SET LOCAL app.tenant_id = '$U'; SELECT count(*) FROM baselines; COMMIT;"
+    refused fddp_baseline_stats "BEGIN; SET LOCAL app.tenant_id = '$U'; UPDATE baselines SET stats_status = 'pending' WHERE false; COMMIT;"
+    # audit writer: pointers through the function only (its tenant stays: pointers are append-only)
+    A=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'w30-audit', 'standard', 'us-east-1') RETURNING id")
+    q "INSERT INTO users (tenant_id, email, role, sso_subject) VALUES ('$A', 'w30@example.com', 'admin', 'sub-w30')" >/dev/null
+    EV=$(q "SELECT gen_random_uuid()")
+    P="'$A', 'k', 's', '$EV', 'model.created', 'model', 'r', 'sub-w30', 'oidc', repeat('d', 64), now()"
+    want "$(as fddp_audit_writer -c "SELECT audit_pointer_add($P)")" t
+    want "$(as fddp_audit_writer -c "SELECT audit_pointer_add($P)")" f   # re-delivery
+    want "$(q "SELECT (actor_id = (SELECT id FROM users WHERE sso_subject = 'sub-w30'))::text FROM audit_log_pointers WHERE event_id = '$EV'")" true
+    as fddp_audit_writer -c "SELECT audit_sink_quarantine_add('w30.probe', 0, 3, 'probe', '\\x01', repeat('e', 64), NULL, NULL)" >/dev/null
+    for s in "SELECT count(*) FROM audit_log_pointers" "SELECT count(*) FROM users" "INSERT INTO audit_sink_quarantine (topic, kafka_partition, kafka_offset, reason, record_value, record_sha256) VALUES ('w30.probe', 0, 4, 'r', '\\x01', repeat('f', 64))"; do
+      refused fddp_audit_writer "BEGIN; SET LOCAL app.tenant_id = '$A'; $s; COMMIT;"
+    done
+    refused fddp_app "SELECT audit_pointer_add($P)"
+    # fail-closed: an unsafe fddp_dispatch stops 0031 before any change
+    S=w30_failclosed_$$
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    restore() { q "ALTER ROLE fddp_dispatch NOCREATEDB" >/dev/null; q "DROP DATABASE IF EXISTS $S" >/dev/null; cleanup; }
+    trap restore EXIT
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0031_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE fddp_dispatch CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0031_worker_functions.sql >/tmp/w30-fc.log 2>&1; then
+      echo "0031 applied despite an unsafe fddp_dispatch"; exit 1; fi
+    grep -q "fddp_dispatch exists with an unsafe attribute" /tmp/w30-fc.log || { echo "unexpected error: $(tail -2 /tmp/w30-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT count(*) FROM pg_proc WHERE proname = 'dispatch_lock'")" 0
+    want "$(PGDATABASE=$S q "SELECT has_table_privilege('fddp_dispatch', 'notification_channels', 'SELECT')")" t
+    echo "five worker logins: no table, column or sequence privilege; own functions only; tenant mismatch refused; fail-closed" ;;
   *) echo "unknown check: $ID"; exit 2 ;;
 esac
 echo "OK $ID"
