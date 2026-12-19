@@ -50,8 +50,10 @@ BATCHENV=("${S3ENV[@]}" TEMPORAL_ADDRESS=127.0.0.1:$TEMPORAL_PORT BATCH_TASK_QUE
           POSTGRES_USER=fddp_batch POSTGRES_PASSWORD=fddp_batch_local_only POSTGRES_SSLMODE=disable
           TIMESCALE_USER=fddp_metrics_batch TIMESCALE_PASSWORD=fddp_metrics_batch_local_only TIMESCALE_SSLMODE=disable)
 BACKENV=("${S3ENV[@]}" TEMPORAL_ADDRESS=127.0.0.1:$TEMPORAL_PORT BACKFILL_TASK_QUEUE=fddp-backfill-e2e BACKFILL_POLL_SECONDS=2
-         POSTGRES_PASSWORD=fddp_backfill_local_only POSTGRES_SSLMODE=disable
-         TIMESCALE_PASSWORD=fddp_metrics_backfill_local_only TIMESCALE_SSLMODE=disable)
+         POSTGRES_USER=fddp_backfill POSTGRES_PASSWORD=fddp_backfill_local_only POSTGRES_SSLMODE=disable
+         TIMESCALE_USER=fddp_metrics_backfill TIMESCALE_PASSWORD=fddp_metrics_backfill_local_only TIMESCALE_SSLMODE=disable)
+# r38: the logins are set explicitly: run-acceptance.sh exports POSTGRES_USER=fddp_app and
+# TIMESCALE_USER=fddp_metrics_app for every step, which override the pool's defaults (run #36).
 
 # ---- helpers ----
 cat > post.py <<'EOF'
