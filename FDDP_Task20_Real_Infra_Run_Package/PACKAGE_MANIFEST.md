@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r39 (2026-12-19, owner-approved):** Task 28 close-out, docs only (see `CHANGELOG_r39.md`): ADR-0018 Accepted, `0029` and `timeseries/0008` approved for deployment, Task 28 complete. The checkpoint tree is still 565 files.
+
 > **r37 (2026-12-19, owner-approved):** Task 28, backfill and reprocessing (see `CHANGELOG_r37.md`): the model registry's reprocess endpoints and `reprocess_jobs` (`0029`), the batch worker's backfill pool, `drift_metrics_reprocess` (`timeseries/0008`), the drift endpoint's `reprocess_job_id`, the gateway routes, ADR-0018. The verification kits do not use the backfill path. The checkpoint tree is now 565 files.
 
 > **r36 (2026-12-19, owner-approved):** Task 27 close-out, docs only (see `CHANGELOG_r36.md`): ADR-0017 Accepted, `0028` and `timeseries/0007` approved for deployment, Task 27 complete. The checkpoint tree is still 554 files.
@@ -81,7 +83,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `eb4a35b9c9c7995f6c7f25e500dbc1a490bb38f96caa7cb9a92a9bc742b3f0bd` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `e4ef5efd6075a1a8502908a6d97904c5468e34849f17e4bae4633bb627c0e194` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 

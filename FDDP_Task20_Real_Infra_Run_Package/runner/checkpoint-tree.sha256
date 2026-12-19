@@ -11,7 +11,7 @@ bfbac72550d86aa0a1af16cfb422452a2eb364f620986186e6150caeceaaa9b7  ./feature-drif
 ce7f1b14a1d071cf59120f3cde16956bfeddbe758b612f6f5c2a94d508da4f62  ./feature-drift-platform/.markdownlint-cli2.jsonc
 6fb617ea7b947edb3e13f709037011a14bc6ef5eb3c10ffa44993e0cc707e38e  ./feature-drift-platform/Feature_Drift_Detection_Platform_EDD.md
 269c7900ce8ea86f4df868337c569ca6b872cda147154c171565c1cb6b73f20d  ./feature-drift-platform/Makefile
-019b081ecf9250625f1fd824a437e018424a029e4851e1da52be37016335700f  ./feature-drift-platform/README.md
+19dd3dc1a3f2d7f971904706147e4d8f51ec7f750c3275a29e820338a0be63a6  ./feature-drift-platform/README.md
 5f742b972a4e4b5133edcdb3174434e96a07d192227f5d1d13fdd480b3504303  ./feature-drift-platform/apps/alert-rule-service/README.md
 cc00e098bdc3345fe1fd1e3ecd01e5a6ac1561fc4e041a11c6eacd4c24d0305d  ./feature-drift-platform/apps/alert-rule-service/db.go
 693c2cb789a5f8513994300370bafdebe0208794417e86068f9081a4d0efa849  ./feature-drift-platform/apps/alert-rule-service/go.mod
@@ -122,7 +122,7 @@ e06c779db6b3bf4f47e3b6d56b22f959e8d5f9187b63f8cf09fed856248d33e3  ./feature-drif
 142f384876d55ebfd92307926778332dd81ce449f502e687f1d18a2c1ee72d85  ./feature-drift-platform/apps/ingestion-service/server.go
 4e7ec3bc0253436118d1ce908dec20f01f84002cf54738e70298dbc95ba2261b  ./feature-drift-platform/apps/ingestion-service/validation.go
 6409f245fff54507976edb4a868efeb908f03c815861c9c1514e9e42f6647db6  ./feature-drift-platform/apps/ingestion-service/validation_test.go
-ce2197058cb5babf8caf4189b68b463f996709be9f52e84e723a579fa6741c5d  ./feature-drift-platform/apps/model-registry-service/README.md
+daf7c199688d05d04a625f5ea8a413a552b6bd3f97e19b923498e857cee2c84c  ./feature-drift-platform/apps/model-registry-service/README.md
 cdb1594c6525b9e6b3151d6d620ec155419fe02021ce21865ebf1c99381d5ba3  ./feature-drift-platform/apps/model-registry-service/db.go
 caedc560f5b3269673b04f16fb28e76ec5c5dda90427734cda48464532781d8d  ./feature-drift-platform/apps/model-registry-service/db_dsn_test.go
 b30cdbf9ed3740d60eb34ab566e01b67641d900b99f7d539a285df85465a7dff  ./feature-drift-platform/apps/model-registry-service/go.mod
@@ -266,9 +266,9 @@ ceca025145a3587ecca59e144890d9a991c2cb378c4d11a3f93b9de8d771f4d6  ./feature-drif
 45fa87fb9721f4e543de8b8d27b254e2c94ccfa2c3980bcec0ff67679688c73a  ./feature-drift-platform/docs/architecture/ADR-0015-tenant-assertions.md
 8d35a429449b3430058140097af276dedb0552654b30e4f063f2d011dd590a01  ./feature-drift-platform/docs/architecture/ADR-0016-batch-reconciliation.md
 98cf784d59df62c1f7c89db5bf2c4467172e040324f3c950fc5dd71e6b740592  ./feature-drift-platform/docs/architecture/ADR-0017-ground-truth-concept-drift.md
-c60e53eadb6f64e79ab1d564099d791baf9107f1c2f5632f5d04064ceffcc8f4  ./feature-drift-platform/docs/architecture/ADR-0018-backfill-reprocessing.md
+7dfc42366348fffd8b5a0e4ea8552b858faa4ae5e4828dda1b7b4e4e806924e5  ./feature-drift-platform/docs/architecture/ADR-0018-backfill-reprocessing.md
 6fb617ea7b947edb3e13f709037011a14bc6ef5eb3c10ffa44993e0cc707e38e  ./feature-drift-platform/docs/architecture/Feature_Drift_Detection_Platform_EDD.md
-dcf14ce56822a29cc6cfeda2b4f60348371692436899617676345a3c3b1cec78  ./feature-drift-platform/docs/architecture/README.md
+cf867e6d9706ce4897d76e2e62b23f45bad08a8a337323569b4942bc2f9fd855  ./feature-drift-platform/docs/architecture/README.md
 de669186a1df202ff7ec4ba4c825fb4bc1d7456a34959d3007146c16cbdd193d  ./feature-drift-platform/docs/architecture/Task_19_Decision_Addendum.md
 f3288051ee3fc46534653c2ed14ae90f9435522c272aa3141effb16d8e1e317f  ./feature-drift-platform/docs/architecture/Task_20_Decision_Addendum.md
 4a81ad36b653035237cda25882ee6d3e182bb6fc26d8690f0f5dce4050df24b9  ./feature-drift-platform/docs/architecture/Task_20_Final_Scope_Proposal_Notification_Service.md
@@ -322,7 +322,7 @@ f10bd114fd64c43b9d5de0cabd4bc34d3b19677d4c8b1be1da5c976ec78465e2  ./feature-drif
 4a365a1d7bf7beae0c9388300d2615cb3c8a651871bcfc2bb840cbe6400c95fb  ./feature-drift-platform/packages/auth-middleware/tenant_guard.go
 6a3fcaf3296b890cb78dd5dfa055af3a4df876eb8d15c8c943c02b2ef8f79f93  ./feature-drift-platform/packages/auth-middleware/tenant_guard_test.go
 942ed7d27c04c6643507e037a82beff2bc0db0768f7e990743f32d256212ab5f  ./feature-drift-platform/packages/common-types/README.md
-4889af862d77c05e07e1d08820b49d65524ddbf494366fe76eeccb4c580ffbdb  ./feature-drift-platform/packages/db-schema/README.md
+819035a2432729f54377b30f89d794535cffd360a3839bebe6ec74d9da2260f9  ./feature-drift-platform/packages/db-schema/README.md
 7e8d8c88f389936e15cd5bcd12c525c12800799692aae973fa563ce9ce1eaadc  ./feature-drift-platform/packages/db-schema/migrate.sh
 c59376c338e49816f8c0aad70a48485efd700641b79c91c8e61f0d787c353caa  ./feature-drift-platform/packages/db-schema/migrations/0001_extensions.sql
 84dde9098f67dae4dc3ab434ac5429a9caf1008adf57b4633cdb0ac7e26bf9b3  ./feature-drift-platform/packages/db-schema/migrations/0002_create_tenants.sql
@@ -492,7 +492,7 @@ c5391128212cf0c7d083fddda3c38e4be5926a01e17bccf6d94fb78c87d5149a  ./feature-drif
 2ad3be8d01b4d6f02f895cd0257c4207ee55909c54398de04d54d002ea54acb1  ./feature-drift-platform/workers/baseline-stats-worker/tests/test_db_integration.py
 f6ab6b6953985cd5146e5b5b7ec9ad056afd60d171a08eea56a4ab03f3a44c54  ./feature-drift-platform/workers/baseline-stats-worker/tests/test_pointer.py
 1e0bbdb19a83b77b8b9242687d2e2ec350ed6150e66548d73ed22e45ec8a6f80  ./feature-drift-platform/workers/baseline-stats-worker/tests/test_stats.py
-3ae2b08deb687a30c6c9ac7eadad129391332fa73c0d9043e04ca72556e3fae2  ./feature-drift-platform/workers/batch-worker/README.md
+c150d6eaea10cb8b2edb4955468a34ad97cb587ab682d3f47946f60d7ce5da97  ./feature-drift-platform/workers/batch-worker/README.md
 f024747671372047bc2c9b5e0122e2f6ae477dd1085308623981b47db35e4963  ./feature-drift-platform/workers/batch-worker/pyproject.toml
 e87c5335577b00c8245a2375a8265164cb371d62abd41e05d6e4a6697ea1e873  ./feature-drift-platform/workers/batch-worker/src/batch_worker/__init__.py
 8392431466665742237bac433ff7e0b18b275790f08499e76d5f5f0b2247d547  ./feature-drift-platform/workers/batch-worker/src/batch_worker/__main__.py
