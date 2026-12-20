@@ -149,10 +149,12 @@ AT=$(q "SELECT id FROM alerts WHERE alert_rule_id = '$RT'"); AU=$(q "SELECT id F
 ok "one alert per tenant (T $AT, U $AU)"
 delivered() { [ "$(q "SELECT count(*) FROM notification_dispatches WHERE alert_id IN ('$AT','$AU') AND status = 'delivered'")" = 2 ]; }
 wait_for 180 "both notifications delivered (router as fddp_notification_router, worker as fddp_dispatch)" delivered
-[ "$(q "SELECT count(*) FROM notification_dispatches WHERE alert_id = '$AT' AND tenant_id = '$T' AND notification_channel_id = '$CT'") \
-   $(q "SELECT count(*) FROM notification_dispatches WHERE alert_id = '$AU' AND tenant_id = '$U' AND notification_channel_id = '$CU'") \
-   $(q "SELECT count(*) FROM notification_dispatches WHERE alert_id IN ('$AT','$AU')")" = "1 1 2" ] \
-  || fail "dispatches: each alert must go to its own tenant's channel only"
+# r43: one variable per count (run #42 joined them in one quoted string across continued lines).
+NT=$(q "SELECT count(*) FROM notification_dispatches WHERE alert_id = '$AT' AND tenant_id = '$T' AND notification_channel_id = '$CT'")
+NU=$(q "SELECT count(*) FROM notification_dispatches WHERE alert_id = '$AU' AND tenant_id = '$U' AND notification_channel_id = '$CU'")
+NA=$(q "SELECT count(*) FROM notification_dispatches WHERE alert_id IN ('$AT','$AU')")
+[ "$NT" = 1 ] && [ "$NU" = 1 ] && [ "$NA" = 2 ] \
+  || fail "dispatches: each alert must go to its own tenant's channel only (T $NT, U $NU, both alerts $NA; want 1, 1, 2)"
 ok "each alert routed to its own tenant's channel only"
 "$PY" -I - "$W/requests.jsonl" "$AT" "$AU" <<'EOF' || fail "webhook requests"
 import json, sys
@@ -179,6 +181,7 @@ for l in logs/*.log; do
 done
 grep -q '"notification_routed"' logs/notification-service.log || fail "the router logged no routing"
 grep -q '"notification_delivered"' logs/dispatch-worker.log || fail "the dispatch worker logged no delivery"
-if grep -E -q 'insufficient_privilege|42501' logs/*.log; then fail "a privilege error in the worker logs"; fi
+# r43: the logged forms only (a bare 42501 can occur inside a UUID or a timestamp).
+if grep -E -q 'insufficient_privilege|SQLSTATE 42501' logs/*.log; then fail "a privilege error in the worker logs"; fi
 ok "no secret or password in the logs; no privilege error"
 echo "notify e2e: all checks passed"
