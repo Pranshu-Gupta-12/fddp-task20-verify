@@ -261,19 +261,30 @@ J1=$(newjob "$T" "$MT" "$VT" "$B2" "$D20" "$PD"); sleep 0.2
 J2=$(newjob "$T" "$MT" "$VT" "$B2" "$D1" "$D1"); sleep 0.2
 J4=$(newjob "$U" "$MU" "$VU" "$B1U" "$PD" "$PD"); sleep 0.2
 J5=$(newjob "$U" "$MU" "$VU" "$B3" "$D1" "$D1")
-MAXR=0; deadline=$((SECONDS + 600))
+# Each sample is one statement, so one snapshot: the most running jobs of one
+# tenant, the number of second jobs (J2, J5) that have left 'pending' while
+# their tenant's first job (J1, J4) is still pending or running, and the jobs
+# not yet finished. (started_at and finished_at are each now(), the start of
+# their own transaction, so they cannot order two transactions: r47.)
+MAXR=0; EARLY=0; deadline=$((SECONDS + 600))
 while :; do
-  r=$(q "SELECT coalesce(max(n), 0) FROM (SELECT count(*) n FROM reprocess_jobs WHERE status = 'running' AND tenant_id IN ('$T','$U') GROUP BY tenant_id) s")
+  IFS='|' read -r r e left <<< "$(q "SELECT
+      (SELECT coalesce(max(n), 0) FROM (SELECT count(*) n FROM reprocess_jobs WHERE status = 'running' AND tenant_id IN ('$T','$U') GROUP BY tenant_id) s),
+      (SELECT count(*) FROM reprocess_jobs a JOIN reprocess_jobs b ON (a.id, b.id) IN (('$J1'::uuid, '$J2'::uuid), ('$J4'::uuid, '$J5'::uuid))
+        WHERE a.status IN ('pending','running') AND b.status <> 'pending'),
+      (SELECT count(*) FROM reprocess_jobs WHERE id IN ('$J1','$J2','$J4','$J5') AND status IN ('pending','running'))")"
   [ "$r" -gt "$MAXR" ] && MAXR=$r
-  left=$(q "SELECT count(*) FROM reprocess_jobs WHERE id IN ('$J1','$J2','$J4','$J5') AND status IN ('pending','running')")
+  [ "$e" -gt "$EARLY" ] && EARLY=$e
   [ "$left" = 0 ] && break
   [ $SECONDS -ge $deadline ] && fail "jobs still pending or running after 600 s: $(q "SELECT string_agg(status || ':' || days_done, ' ') FROM reprocess_jobs WHERE id IN ('$J1','$J2','$J4','$J5')")"
-  sleep 0.5
+  sleep 0.1
 done
 [ "$MAXR" -le 1 ] || fail "a tenant had $MAXR running jobs at once"
-[ "$(q "SELECT (SELECT started_at FROM reprocess_jobs WHERE id = '$J2') >= (SELECT finished_at FROM reprocess_jobs WHERE id = '$J1')
-          AND (SELECT started_at FROM reprocess_jobs WHERE id = '$J5') >= (SELECT finished_at FROM reprocess_jobs WHERE id = '$J4')")" = t ] \
-  || fail "a tenant's second job started before its first finished"
+[ "$EARLY" = 0 ] || fail "a tenant's second job left 'pending' while its first was still pending or running"
+# Claims are separate transactions in sequence, so their now() values are ordered.
+[ "$(q "SELECT (SELECT started_at FROM reprocess_jobs WHERE id = '$J2') > (SELECT started_at FROM reprocess_jobs WHERE id = '$J1')
+          AND (SELECT started_at FROM reprocess_jobs WHERE id = '$J5') > (SELECT started_at FROM reprocess_jobs WHERE id = '$J4')")" = t ] \
+  || fail "a tenant's second job was claimed before its first"
 ok "all jobs finished; at most one running job per tenant; each tenant's jobs ran in order"
 st() { q "SELECT status || '|' || days_done || '/' || days_total || '|' || coalesce(error_code, '-') || '|' || coalesce(error_day::text, '-') FROM reprocess_jobs WHERE id = '$1'"; }
 [ "$(st "$J1")" = "completed|21/21|-|-" ] || fail "J1: $(st "$J1")"
