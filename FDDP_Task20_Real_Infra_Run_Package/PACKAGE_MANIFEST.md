@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r45 (2026-12-20, owner-approved):** Task 31, narrow the alert engine login (see `CHANGELOG_r45.md`): migration `0032` gives `fddp_alert_engine` one definer function per evaluation step, including its own audit function, and removes its table privileges; ADR-0021. The verification kits run the changed alert engine as `fddp_app`, which may execute all ten functions. The checkpoint tree is now 577 files.
+
 > **r44 (2026-12-20, owner-approved):** Task 30 close-out, docs only (see `CHANGELOG_r44.md`): ADR-0020 Accepted, `0031` approved for deployment, Task 30 complete. The checkpoint tree is still 574 files.
 
 > **r42 (2026-12-19, owner-approved):** Task 30, narrow worker logins (see `CHANGELOG_r42.md`): migration `0031` gives the notification router, dispatch worker, stream worker (OLTP), audit sink and baseline-stats worker logins definer functions and removes their table privileges; ADR-0020. The verification kits run the changed router, dispatch worker, stream worker and audit sink: `fddp_app` may execute their functions (the audit sink runs as `fddp_audit_writer`). The checkpoint tree is now 574 files.
@@ -91,7 +93,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `56527399f5716da61895466d2df193262b281270106bfe1769a13d36605b8ebc` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `d1d009914e2cb52d9150d183a2d3634555f522caa8dcb785f97d7ef459afb60c` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 
@@ -119,7 +121,7 @@ The package contains exactly the files allowed by proposal §6.
 | `compose/ae20-isolated.override.yml` | Run A: internal network; every host port removed (`!reset []`) | New |
 | `compose/ns20-isolated.override.yml` | Run B: the same isolation, plus the `mailpit` service (STARTTLS required; its certificate comes from a volume the runner fills) | New |
 | `runner/Dockerfile` | Runner image: Go 1.24.7, Python 3.12 with `drift-engine`, `psql`, `curl`. It verifies `SHA256SUMS.txt` (runner and kit files), the inputs and the checkpoint tree. | New, adapted from Task 19 |
-| `runner/expected-inputs.sha256`, `runner/checkpoint-tree.sha256` | Pins the three inputs and the 574-file checkpoint tree | New |
+| `runner/expected-inputs.sha256`, `runner/checkpoint-tree.sha256` | Pins the three inputs and the 577-file checkpoint tree | New |
 | `runner/runner-entrypoint.sh` | `run-a` and `run-b`, steps 0–9: secrets, inputs, services and freshness, prep, identity, kit, tree, sanitize, summary | New, adapted from Task 19 |
 | `runner/warm-build.sh` | Builds every Go binary of both runs once, at image build | New, adapted from Task 19 |
 | `runner/service-control.sh` | Stop/start allowlist through signal files | **Verbatim** from the Task 19 package, SHA-256 `6e812eef606a7ab67b4ee480250685f9659092d8b42cf5c90ffc06a7845aae99` |
