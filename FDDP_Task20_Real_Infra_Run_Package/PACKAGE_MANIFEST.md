@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r46 (2026-12-20, owner-approved):** Task 31 close-out, docs only (see `CHANGELOG_r46.md`): ADR-0021 Accepted, `0032` approved for deployment, Task 31 complete. The checkpoint tree is still 577 files.
+
 > **r45 (2026-12-20, owner-approved):** Task 31, narrow the alert engine login (see `CHANGELOG_r45.md`): migration `0032` gives `fddp_alert_engine` one definer function per evaluation step, including its own audit function, and removes its table privileges; ADR-0021. The verification kits run the changed alert engine as `fddp_app`, which may execute all ten functions. The checkpoint tree is now 577 files.
 
 > **r44 (2026-12-20, owner-approved):** Task 30 close-out, docs only (see `CHANGELOG_r44.md`): ADR-0020 Accepted, `0031` approved for deployment, Task 30 complete. The checkpoint tree is still 574 files.
@@ -93,7 +95,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `d1d009914e2cb52d9150d183a2d3634555f522caa8dcb785f97d7ef459afb60c` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `e29e3c127c4a0b5678b6f7d7d000c4b8ba10f4c54f911b4244aa0486909c79bd` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 
