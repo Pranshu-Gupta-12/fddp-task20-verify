@@ -41,10 +41,10 @@ wait_for() {  # wait_for <seconds> <description> <command...>
 
 # ---- 1. build ----
 gw_build "$R" "$W/bin" || fail "build auth service / oidc stub"
-for m in model-registry-service ingestion-service baseline-service query-service alert-rule-service notification-service; do
+for m in model-registry-service ingestion-service baseline-service query-service alert-rule-service notification-service rbac-service; do
   (cd "$R/apps/$m" && go build -o "$W/bin/$m" .) || fail "go build $m"
 done
-ok "built the auth service, the OIDC stub and the six services"
+ok "built the auth service, the OIDC stub and the seven services (Task 34: the RBAC service)"
 
 # ---- 2. issuer, services, auth service ----
 ISS=http://127.0.0.1:18900
@@ -54,9 +54,10 @@ wait_for 20 "OIDC stub serving discovery" curl -sf "$ISS/.well-known/openid-conf
 COMMON=(POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp REDIS_ADDR=localhost:6379 REDIS_PASSWORD=fddp_dev_local_only
         OIDC_ISSUER_URL="$ISS" OIDC_CLIENT_ID=fddp-gw-e2e)
 declare -A PORT=([model-registry-service]=18081 [ingestion-service]=18082 [baseline-service]=18083
-                 [query-service]=18084 [alert-rule-service]=18085 [notification-service]=18086)
+                 [query-service]=18084 [alert-rule-service]=18085 [notification-service]=18086 [rbac-service]=18088)
 declare -A LOGIN=([model-registry-service]=fddp_registry [ingestion-service]=fddp_ingestion [baseline-service]=fddp_baseline
-                  [query-service]=fddp_query [alert-rule-service]=fddp_alert_rules [notification-service]=fddp_notification)
+                  [query-service]=fddp_query [alert-rule-service]=fddp_alert_rules [notification-service]=fddp_notification
+                  [rbac-service]=fddp_rbac)
 KEYRING="h23:$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
 for m in "${!PORT[@]}"; do
   extra=()
@@ -67,6 +68,10 @@ for m in "${!PORT[@]}"; do
                                  NOTIFICATION_SECRET_KEYS="$KEYRING" NOTIFICATION_SECRET_ACTIVE_KEY_ID=h23 FDDP_ENVIRONMENT=test
                                  SMTP_HOST=localhost SMTP_PORT=2525 SMTP_FROM=alerts@example.test SMTP_MESSAGE_ID_DOMAIN=example.test
                                  SMTP_REQUIRE_STARTTLS=false) ;;
+    # Task 34: the RBAC service needs its Keycloak client and shared secret to start; this suite never
+    # reaches Keycloak (no user here is signed in to a tenant through it) nor the internal sign-in.
+    rbac-service) extra=(KEYCLOAK_URL=http://127.0.0.1:9 KEYCLOAK_REALM=fddp KEYCLOAK_CLIENT_ID=fddp-accounts
+                         KEYCLOAK_CLIENT_SECRET=unused-in-gateway-e2e INTERNAL_TOKEN="$(openssl rand -hex 24)") ;;
   esac
   env "${COMMON[@]}" PORT="${PORT[$m]}" POSTGRES_USER="${LOGIN[$m]}" POSTGRES_PASSWORD="${LOGIN[$m]}_local_only" "${extra[@]}" \
     "$W/bin/$m" > "logs/$m.log" 2>&1 & PIDS+=($!)

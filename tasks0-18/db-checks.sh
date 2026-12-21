@@ -800,6 +800,64 @@ case "$ID" in
     grep -q "fddp_alert_rules exists with an unsafe attribute" /tmp/a33-fc.log || { echo "unexpected error: $(tail -2 /tmp/a33-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT has_table_privilege('$AR', 'alerts', 'SELECT')")" f
     echo "fddp_alert_rules: SELECT on alerts, UPDATE of status and resolved_at only; no insert, delete or other column; app.tenant_id alone shows nothing; fail-closed" ;;
+  db-0034-users)  # Task 34: fddp_rbac: tenants read, users read/insert/delete and role update only, audit insert; rbac_sign_in for it only; fail-closed
+    RB=fddp_rbac
+    want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$RB'")" t
+    want "$(q "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname='$RB'")" 0
+    want "$(q "SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname='$RB'")" 0
+    got=$(q "SELECT string_agg(c.relname||':'||p, ' ' ORDER BY c.relname, p) FROM pg_class c,
+               unnest(ARRAY['DELETE','INSERT','REFERENCES','SELECT','TRIGGER','TRUNCATE','UPDATE']) p
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('$RB', c.oid, p)")
+    want "$got" "audit_outbox:INSERT tenants:SELECT users:DELETE users:INSERT users:SELECT"
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'users'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('$RB', 'users', attname, 'UPDATE')")" role
+    want "$(q "SELECT has_any_column_privilege('$RB', 'tenants', 'INSERT, UPDATE')")" f
+    want "$(q "SELECT count(*) FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'last_sign_in_at'")" 1
+    # the definer function: fddp_rbac only, not PUBLIC, no older login
+    want "$(q "SELECT prosecdef FROM pg_proc WHERE proname = 'rbac_sign_in'")" t
+    want "$(q "SELECT has_function_privilege('public', 'rbac_sign_in(text, text, boolean, text)', 'EXECUTE')")" f
+    want "$(q "SELECT coalesce(string_agg(r, ' ' ORDER BY r), '') FROM unnest(string_to_array('$ROLES24 fddp_gateway fddp_batch fddp_backfill fddp_app', ' ')) r WHERE has_function_privilege(r, 'rbac_sign_in(text, text, boolean, text)', 'EXECUTE')")" ""
+    # no other request-path login gained anything on users
+    want "$(q "SELECT coalesce(string_agg(r, ' ' ORDER BY r), '') FROM unnest(string_to_array('$ROLES24 fddp_gateway', ' ')) r WHERE has_table_privilege(r, 'users', 'SELECT') OR has_any_column_privilege(r, 'users', 'INSERT, UPDATE')")" ""
+    # probes with its own password: without the gateway's assertion nothing is visible or writable
+    as() { PGUSER=$RB PGPASSWORD="${RB}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'u34-probe', 'standard', 'us-east-1') RETURNING id")
+    U=$(q "INSERT INTO users (tenant_id, email, role) VALUES ('$T', 'probe-$$@example.test', 'viewer') RETURNING id")
+    SUB="u34-probe-$$"
+    cleanup34() { q "DELETE FROM users WHERE tenant_id = '$T' OR sso_subject = '$SUB'; DELETE FROM tenants WHERE id = '$T' OR name = 'u34 workspace $$'" >/dev/null 2>&1 || true; }
+    trap cleanup34 EXIT
+    want "$(as -c "BEGIN" -c "SET LOCAL app.tenant_id = '$T'" -c "SELECT count(*) FROM users" -c "COMMIT" | grep -E '^[0-9]+$')" 0
+    refused() { if as -c "$1" >/dev/null 2>&1; then echo "$RB was allowed: $1"; exit 1; fi; }
+    refused "BEGIN; SET LOCAL app.tenant_id = '$T'; INSERT INTO users (tenant_id, email, role) VALUES ('$T', 'x-$$@example.test', 'owner'); COMMIT"
+    refused "UPDATE users SET email = 'x@example.test' WHERE id = '$U'"
+    refused "UPDATE users SET sso_subject = 'x' WHERE id = '$U'"
+    refused "INSERT INTO tenants (name, tier, region) VALUES ('x', 'free', 'eu')"
+    refused "SELECT * FROM models"
+    # sign-in: unverified refused (28000); a new person gets a workspace as owner; again the same; an invite is linked first
+    if as -c "SELECT * FROM rbac_sign_in('$SUB', 'p-$$@example.test', false, 'x')" >/tmp/u34.log 2>&1; then echo "unverified sign-in allowed"; exit 1; fi
+    grep -q "e-mail not verified" /tmp/u34.log || { echo "unexpected error: $(tail -1 /tmp/u34.log)"; exit 1; }
+    r1=$(as -c "SELECT tenant_id::text || ' ' || role || ' ' || created FROM rbac_sign_in('$SUB', 'p-$$@example.test', true, 'u34 workspace $$')")
+    want "$(cut -d' ' -f2- <<<"$r1")" "owner t"
+    want "$(q "SELECT name FROM tenants WHERE id = '$(cut -d' ' -f1 <<<"$r1")'")" "u34 workspace $$"
+    r2=$(as -c "SELECT tenant_id::text || ' ' || role || ' ' || created FROM rbac_sign_in('$SUB', 'p-$$@example.test', true, 'x')")
+    want "$r2" "$(cut -d' ' -f1 <<<"$r1") owner f"
+    r3=$(as -c "SELECT tenant_id::text || ' ' || role || ' ' || created FROM rbac_sign_in('$SUB', 'PROBE-$$@example.test', true, 'x')")
+    want "$r3" "$T viewer f"
+    want "$(q "SELECT sso_subject FROM users WHERE id = '$U'")" "$SUB"
+    # fail-closed: an unsafe fddp_rbac stops 0034 before any change
+    S=u34_failclosed_$$
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    restore34() { q "ALTER ROLE $RB NOCREATEDB" >/dev/null; q "DROP DATABASE IF EXISTS $S" >/dev/null; cleanup34; }
+    trap restore34 EXIT
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0034_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE $RB CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0034_rbac_service_users.sql >/tmp/u34-fc.log 2>&1; then
+      echo "0034 applied despite an unsafe $RB"; exit 1; fi
+    grep -q "fddp_rbac exists with an unsafe attribute" /tmp/u34-fc.log || { echo "unexpected error: $(tail -2 /tmp/u34-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT count(*) FROM pg_proc WHERE proname = 'rbac_sign_in'")" 0
+    echo "fddp_rbac: tenants read, users read/insert/delete and role update, audit insert; nothing without an assertion; rbac_sign_in for it only (unverified refused, new workspace, invite linked); fail-closed" ;;
   *) echo "unknown check: $ID"; exit 2 ;;
 esac
 echo "OK $ID"
