@@ -11,7 +11,7 @@ bfbac72550d86aa0a1af16cfb422452a2eb364f620986186e6150caeceaaa9b7  ./feature-drif
 ce7f1b14a1d071cf59120f3cde16956bfeddbe758b612f6f5c2a94d508da4f62  ./feature-drift-platform/.markdownlint-cli2.jsonc
 6fb617ea7b947edb3e13f709037011a14bc6ef5eb3c10ffa44993e0cc707e38e  ./feature-drift-platform/Feature_Drift_Detection_Platform_EDD.md
 269c7900ce8ea86f4df868337c569ca6b872cda147154c171565c1cb6b73f20d  ./feature-drift-platform/Makefile
-5c040d95b20e809d2c93886f8fd37296530bccc5bf0da953cbfc080e18aeeca3  ./feature-drift-platform/README.md
+c0fc5afed1d6a4bf576fe1cd261fbc8a6ea6cc1c77e7f1be78108cb75ca75971  ./feature-drift-platform/README.md
 41b0ca73a93fa6de51a9ec14d720c271f8312a870c8337e8821ed56f3030ab49  ./feature-drift-platform/apps/alert-rule-service/README.md
 cc00e098bdc3345fe1fd1e3ecd01e5a6ac1561fc4e041a11c6eacd4c24d0305d  ./feature-drift-platform/apps/alert-rule-service/db.go
 693c2cb789a5f8513994300370bafdebe0208794417e86068f9081a4d0efa849  ./feature-drift-platform/apps/alert-rule-service/go.mod
@@ -71,7 +71,7 @@ b00f1c2624d28470fd1e54001b47335a1f2947695cb04051c4bee3f95f5a468b  ./feature-drif
 90d4529805f17bb56f96414584dd9ec1478772c6a514e0a3f1a48cc824396cd7  ./feature-drift-platform/apps/audit-service/relay_test.go
 e32c6bc2f2821c3bc26f44fb7b2fae18e4e7b46f74cd0246cda840f8693034e8  ./feature-drift-platform/apps/audit-service/sink.go
 1ee156f11c03c51791294b2052c61eeccb3c0817794e75eb5dd76d329c3d067c  ./feature-drift-platform/apps/audit-service/sink_test.go
-7419b3a414e85438b1a11108933a4944487579922ae7910f4fd201efd26fb1e6  ./feature-drift-platform/apps/baseline-service/README.md
+3d7161a8258069d16a351333097b71457011c1014cd0465c12a016db7393a33b  ./feature-drift-platform/apps/baseline-service/README.md
 3f2e1165680ca752293d521ce8cff750cce634474f2dc4ce5a3ad59eeccf8052  ./feature-drift-platform/apps/baseline-service/db.go
 caedc560f5b3269673b04f16fb28e76ec5c5dda90427734cda48464532781d8d  ./feature-drift-platform/apps/baseline-service/db_dsn_test.go
 ef8f17ad240e47a2091c8418ebc2e3a5ba3947ab8567be4c64c66e2037355972  ./feature-drift-platform/apps/baseline-service/go.mod
@@ -209,7 +209,7 @@ b49594cdff07e3d9c6f9495bd4b71d79fd6313e8642d08818c609eca5b7bccf0  ./feature-drif
 9a0dc0e346534c220e6e95169b822feb62329f7b672bf5b539a9b0e0e60fa695  ./feature-drift-platform/apps/query-service/validation.go
 91d215d424de7b2df0449765103b0bb3b13b7f8cc965a0f327eb51287eb5b56d  ./feature-drift-platform/apps/query-service/validation_test.go
 4509e59ff9bd732e5c204364370ea80ea03829bfb46fd85091d59421d543f448  ./feature-drift-platform/apps/rbac-service/README.md
-0e314d0bc3aa0a551f3fff149b59e00d56ea94132a1e6d1a6d996faa3b1a94ad  ./feature-drift-platform/apps/web-dashboard/README.md
+a1c9913121730aba26ec19449db1d92b03f9546cea35a671578008464fe27886  ./feature-drift-platform/apps/web-dashboard/README.md
 7ac1abc3ae504224f1c236eef77c691795f9a2386c662aa04be1b6db347c4a78  ./feature-drift-platform/apps/web-dashboard/index.html
 32f1a869af8927b1315572b96229892a82f0d5cce3e1e3d7387f12d4345633d3  ./feature-drift-platform/apps/web-dashboard/openapi-ts.config.ts
 fdd763c4944e74f604c08ad1e60575618f17f899fc1b0ad3d179f60d4052edfa  ./feature-drift-platform/apps/web-dashboard/package-lock.json
@@ -280,9 +280,9 @@ ceca025145a3587ecca59e144890d9a991c2cb378c4d11a3f93b9de8d771f4d6  ./feature-drif
 9c5b6627e01d485a5582d494174938b1cc4cb81562c7dec890619735f334f871  ./feature-drift-platform/docs/architecture/ADR-0019-concept-drift-alerting.md
 019a8e1777cb7341273c891c9706e6a4eaf5f59704a3d9614da0b88b4ba5c4cd  ./feature-drift-platform/docs/architecture/ADR-0020-narrow-worker-logins.md
 2615fd1f25f3162794322cca38ef6c62956f6f0e59200842cdb5fe69f28e667a  ./feature-drift-platform/docs/architecture/ADR-0021-narrow-alert-engine-login.md
-7868714f5a3594e0122e82b29109fd5379307ba8464b7fb9ddce6283255a42e0  ./feature-drift-platform/docs/architecture/ADR-0022-reprocess-jobs-screen.md
+397eb89818e3382dca82718d94393a7cf303bdb7d4ecbbfa679219ae7f81e8c9  ./feature-drift-platform/docs/architecture/ADR-0022-reprocess-jobs-screen.md
 6fb617ea7b947edb3e13f709037011a14bc6ef5eb3c10ffa44993e0cc707e38e  ./feature-drift-platform/docs/architecture/Feature_Drift_Detection_Platform_EDD.md
-18f90a63d6cf64fca942a3007d649aa2b230ec215dfd8130a43d254589d7ad58  ./feature-drift-platform/docs/architecture/README.md
+9c2815e417fcf0b70e951dc7aa3cd54d37c1aae070bdd85cd331d74bdc8989a4  ./feature-drift-platform/docs/architecture/README.md
 de669186a1df202ff7ec4ba4c825fb4bc1d7456a34959d3007146c16cbdd193d  ./feature-drift-platform/docs/architecture/Task_19_Decision_Addendum.md
 f3288051ee3fc46534653c2ed14ae90f9435522c272aa3141effb16d8e1e317f  ./feature-drift-platform/docs/architecture/Task_20_Decision_Addendum.md
 4a81ad36b653035237cda25882ee6d3e182bb6fc26d8690f0f5dce4050df24b9  ./feature-drift-platform/docs/architecture/Task_20_Final_Scope_Proposal_Notification_Service.md
