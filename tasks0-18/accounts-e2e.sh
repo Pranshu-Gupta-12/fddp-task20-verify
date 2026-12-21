@@ -82,8 +82,17 @@ cat logs/setup-realm.log
 # idempotent: a second run leaves the realm alone
 env KC="$KC" KC_ADMIN_PW="$KC_ADMIN_PW" REALM="$REALM" ORIGIN="$ORIGIN" DASHBOARD_SECRET="$DASH_SECRET" ACCOUNTS_SECRET="$ACC_SECRET" \
     "$PY" -I "$R/tools/local-dev-stack/keycloak/setup_realm.py" | grep -q "exists; left unchanged" || fail "setup_realm.py is not idempotent"
-curl -sf "$KC/realms/$REALM/protocol/openid-connect/auth?client_id=fddp-dashboard&response_type=code&scope=openid&redirect_uri=$ORIGIN/auth/callback" \
-  | grep -q "css/fddp.css" || fail "Keycloak's sign-in page does not use the fddp theme"
+# r54: the client requires PKCE S256, so the page is asked for as the gateway does (state, nonce, challenge);
+# run #54 asked without them, got 400 and read an empty page.
+CHALLENGE=$(head -c 32 /dev/urandom | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=')
+AUTH_PAGE="$KC/realms/$REALM/protocol/openid-connect/auth?client_id=fddp-dashboard&response_type=code&scope=openid&redirect_uri=$ORIGIN/auth/callback&state=s$(rand 8)&nonce=n$(rand 8)&code_challenge=$CHALLENGE&code_challenge_method=S256"
+curl -s -o "$W/signin-page.html" -w '%{http_code}' "$AUTH_PAGE" > "$W/signin-page.status" || true
+if ! grep -q "css/fddp.css" "$W/signin-page.html"; then
+  echo "sign-in page: HTTP $(cat "$W/signin-page.status"); title: $(grep -o '<title>[^<]*' "$W/signin-page.html" | head -1); stylesheets:"
+  grep -o 'href="[^"]*\.css[^"]*"' "$W/signin-page.html" | head -10 || true
+  docker logs "$KC_NAME" 2>&1 | grep -iE 'theme|fddp|error' | grep -v -F -f "$SECRETS" | tail -20 || true
+  fail "Keycloak's sign-in page does not use the fddp theme"
+fi
 ok "realm set up by setup_realm.py (idempotent); the sign-in page uses the fddp theme"
 
 # ---- 3. RBAC service, auth service, Envoy ----

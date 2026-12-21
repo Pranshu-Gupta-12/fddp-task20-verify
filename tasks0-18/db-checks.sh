@@ -836,12 +836,13 @@ case "$ID" in
     if as -c "SELECT * FROM rbac_sign_in('$SUB', 'p-$$@example.test', false, 'x')" >/tmp/u34.log 2>&1; then echo "unverified sign-in allowed"; exit 1; fi
     grep -q "e-mail not verified" /tmp/u34.log || { echo "unexpected error: $(tail -1 /tmp/u34.log)"; exit 1; }
     r1=$(as -c "SELECT tenant_id::text || ' ' || role || ' ' || created FROM rbac_sign_in('$SUB', 'p-$$@example.test', true, 'u34 workspace $$')")
-    want "$(cut -d' ' -f2- <<<"$r1")" "owner t"
+    # r54: a boolean concatenated into text is written true/false (run #54 expected t/f)
+    want "$(cut -d' ' -f2- <<<"$r1")" "owner true"
     want "$(q "SELECT name FROM tenants WHERE id = '$(cut -d' ' -f1 <<<"$r1")'")" "u34 workspace $$"
     r2=$(as -c "SELECT tenant_id::text || ' ' || role || ' ' || created FROM rbac_sign_in('$SUB', 'p-$$@example.test', true, 'x')")
-    want "$r2" "$(cut -d' ' -f1 <<<"$r1") owner f"
+    want "$r2" "$(cut -d' ' -f1 <<<"$r1") owner false"
     r3=$(as -c "SELECT tenant_id::text || ' ' || role || ' ' || created FROM rbac_sign_in('$SUB', 'PROBE-$$@example.test', true, 'x')")
-    want "$r3" "$T viewer f"
+    want "$r3" "$T viewer false"
     want "$(q "SELECT sso_subject FROM users WHERE id = '$U'")" "$SUB"
     # fail-closed: an unsafe fddp_rbac stops 0034 before any change
     S=u34_failclosed_$$
