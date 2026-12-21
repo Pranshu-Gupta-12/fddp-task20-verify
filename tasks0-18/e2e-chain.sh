@@ -150,8 +150,15 @@ BA=$(appq "$A" "INSERT INTO baselines (model_version_id,tenant_id,type,reference
 BX=$(appq "$B" "INSERT INTO baselines (model_version_id,tenant_id,type,reference_pointer,computed_stats) VALUES ('$VB','$B','static','s3://fddp-raw-predictions/tenant_id=$A/',NULL) RETURNING id")
 [ "$(q "SELECT stats_status FROM baselines WHERE id='$BA'")" = pending ] || fail "new baseline not pending"
 ok "baselines created pending (A=$BA, B→A's data=$BX)"
-env "${S3ENV[@]}" POSTGRES_USER=fddp_baseline_stats POSTGRES_PASSWORD=fddp_baseline_stats_local_only POSTGRES_SSLMODE=disable \
-  "$PY" -m baseline_stats_worker --once > logs/stats.log 2>&1 || fail "baseline_stats_worker --once exit $?"
+# One --once pass handles at most STATS_BATCH_SIZE (20) pending baselines, oldest first, and earlier
+# steps' tests leave pending baselines in this database: run passes until A and B are processed (r49).
+: > logs/stats.log
+for pass in $(seq 1 10); do
+  env "${S3ENV[@]}" POSTGRES_USER=fddp_baseline_stats POSTGRES_PASSWORD=fddp_baseline_stats_local_only POSTGRES_SSLMODE=disable \
+    "$PY" -m baseline_stats_worker --once >> logs/stats.log 2>&1 || fail "baseline_stats_worker --once exit $? (pass $pass)"
+  [ "$(q "SELECT count(*) FROM baselines WHERE id IN ('$BA','$BX') AND stats_status = 'pending'")" = 0 ] && break
+done
+echo "stats worker passes: $pass"
 [ "$(q "SELECT stats_status FROM baselines WHERE id='$BA'")" = ready ] || fail "baseline A not ready"
 [ "$(q "SELECT string_agg(k, ',' ORDER BY k) FROM baselines, jsonb_object_keys(computed_stats->'features') k WHERE id='$BA'")" = "c,flag,x" ] || fail "computed_stats features"
 [ "$(q "SELECT computed_stats->>'format_version' FROM baselines WHERE id='$BA'")" = 1 ] || fail "format_version"
