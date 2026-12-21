@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # login-e2e.sh <repo-dir> <work-dir> <venv-python> <go-json-out> [<envoy-log-out>] [<dashboard-dist>]
 # Task 24 (browser login, ADR-0014): the sign-in suite on the real dev stack.
-#   1. builds the auth service, the static server, the model registry, the query service and (Task 32)
-#      the baseline service; uses the
+#   1. builds the auth service, the static server, the model registry, the query service, (Task 32)
+#      the baseline service and (Task 33) the alert-rule service; uses the
 #      dashboard build of the web-dashboard step (<dashboard-dist>), or builds it;
 #   2. starts Keycloak (pinned by digest) with a throw-away admin and sets up a realm through its admin API:
 #      a confidential client with PKCE S256 required, refresh-token rotation (a reused refresh token is
 #      refused), an API audience, tenant and role claims from admin-only user attributes, four test users;
-#   3. starts the three services (issuer Keycloak, audience fddp-api), the auth service with browser login on,
+#   3. starts the four services (issuer Keycloak, audience fddp-api), the auth service with browser login on,
 #      the static server with the dashboard build and the pinned Envoy (addresses rewritten only);
 #   4. runs `go test -run TestLoginE2E` in apps/api-gateway, APPENDING its JSON to <go-json-out> (as
 #      gateway-e2e.sh does);
@@ -63,7 +63,7 @@ umask 077
 
 # ---- 1. build ----
 gw_build "$R" "$W/bin" || fail "build the auth service and the harness tools"
-for m in model-registry-service query-service baseline-service; do
+for m in model-registry-service query-service baseline-service alert-rule-service; do
   (cd "$R/apps/$m" && go build -o "$W/bin/$m" .) || fail "go build $m"
 done
 if [ -z "$DIST" ] || [ ! -f "$DIST/index.html" ]; then
@@ -72,7 +72,7 @@ if [ -z "$DIST" ] || [ ! -f "$DIST/index.html" ]; then
   DIST="$W/dash/apps/web-dashboard/dist"
 fi
 if grep -rl -e "dev-token-input" -e "DEVELOPMENT ONLY" "$DIST" >/dev/null; then fail "the dashboard build contains the development token UI"; fi
-ok "built the auth service, the static server and the three services; dashboard build present"
+ok "built the auth service, the static server and the four services; dashboard build present"
 
 # ---- 2. tenant, Keycloak, realm ----
 TENANT=$(psql "$TEST_POSTGRES_OWNER_DSN" -X -q -v ON_ERROR_STOP=1 -tA \
@@ -173,7 +173,10 @@ env "${COMMON[@]}" PORT=18284 POSTGRES_USER=fddp_query POSTGRES_PASSWORD=fddp_qu
 # Task 32: the baseline service, as its own login, for the Reprocess jobs view's baseline list.
 env "${COMMON[@]}" PORT=18283 POSTGRES_USER=fddp_baseline POSTGRES_PASSWORD=fddp_baseline_local_only \
   "$W/bin/baseline-service" > logs/baseline-service.log 2>&1 & PIDS+=($!)
-for p in 18281 18284 18283; do
+# Task 33: the alert-rule service, as its own login, for the Alerts view.
+env "${COMMON[@]}" PORT=18285 POSTGRES_USER=fddp_alert_rules POSTGRES_PASSWORD=fddp_alert_rules_local_only \
+  "$W/bin/alert-rule-service" > logs/alert-rule-service.log 2>&1 & PIDS+=($!)
+for p in 18281 18284 18283 18285; do
   wait_for 60 "service listening on $p" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$p/v1/none)\" != 000 ]"
 done
 # shellcheck disable=SC2046
@@ -183,7 +186,7 @@ env $(gw_auth_env 18290 "$ISS" fddp-api) LOGIN_CLIENT_ID=fddp-dashboard LOGIN_CL
 wait_for 30 "auth service healthy, browser login on" bash -c "curl -sf http://127.0.0.1:18290/healthz && grep -q 'browser login enabled' logs/auth-service.log"
 "$W/bin/staticsrv" 127.0.0.1:18287 "$DIST" > logs/staticsrv.log 2>&1 & PIDS+=($!)
 wait_for 20 "static server serving the dashboard" curl -sf http://127.0.0.1:18287/
-gw_render_envoy "$R" "$PY" "$W/envoy-login.json" 18200 18290 model-registry-service=18281 query-service=18284 baseline-service=18283 web-dashboard=18287 \
+gw_render_envoy "$R" "$PY" "$W/envoy-login.json" 18200 18290 model-registry-service=18281 query-service=18284 baseline-service=18283 alert-rule-service=18285 web-dashboard=18287 \
   || fail "render envoy config"
 gw_start_envoy "$ENVOY_NAME" "$W/envoy-login.json" || fail "envoy --mode validate / start"
 ok "envoy config validated by envoy --mode validate ($ENVOY_IMAGE)"
@@ -209,7 +212,7 @@ for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null 
 stop_envoy_keycloak
 n=$(wc -l < "$SECRETS")
 [ "$n" -ge 20 ] || fail "the suite recorded only $n secret values; expected session IDs, codes and states"
-logs=(logs/auth-service.log logs/model-registry-service.log logs/query-service.log logs/baseline-service.log logs/staticsrv.log logs/envoy.log logs/keycloak.log)
+logs=(logs/auth-service.log logs/model-registry-service.log logs/query-service.log logs/baseline-service.log logs/alert-rule-service.log logs/staticsrv.log logs/envoy.log logs/keycloak.log)
 for f in "${logs[@]}"; do [ -s "$f" ] || fail "missing log $f"; done
 hits=$( (grep -c -F -f "$SECRETS" "${logs[@]}" || true) | awk -F: '{s+=$2} END {print s+0}')
 [ "$hits" = 0 ] || fail "$hits log line(s) contain a secret value from this run"

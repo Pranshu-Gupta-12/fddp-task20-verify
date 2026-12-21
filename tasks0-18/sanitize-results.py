@@ -89,6 +89,12 @@ def password_values(repo: str, harness: str, out: str) -> list[tuple[str, str]]:
         with open(nkeys, encoding="utf-8") as fh:
             for i, k in enumerate(x.strip() for x in fh if x.strip()):
                 values.append((f"T018_NOTIFY_SECRET_{i + 1}", k))
+    # Task 33: alerts-e2e's channel-secret key, webhook signing secret and bearer tokens.
+    xkeys = os.path.join(out, "work", "alerts", ".keyring")
+    if os.path.isfile(xkeys):
+        with open(xkeys, encoding="utf-8") as fh:
+            for i, k in enumerate(x.strip() for x in fh if x.strip()):
+                values.append((f"T018_ALERTS_SECRET_{i + 1}", k))
     # Task 25: the run's assertion key (kid:base64); the base64 part is the secret.
     akey_file = os.path.join(out, "work", ".assertion-key")
     if os.path.isfile(akey_file):

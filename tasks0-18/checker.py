@@ -107,7 +107,8 @@ NEEDS_STACK = {s: 'dev-stack-healthy' for s in (
     'db-0029-backfill', 'ts-0008-reprocess', 'backfill-e2e',
     'db-0030-concept-queue', 'concept-alert-e2e',
     'db-0031-worker-logins', 'notify-e2e',
-    'db-0032-alert-engine-login')}
+    'db-0032-alert-engine-login',
+    'db-0033-alerts-api', 'alerts-e2e')}
 
 
 def pick(names, pattern):

@@ -123,7 +123,7 @@ case "$ID" in
       want "$(q "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname='$r'")" 0
       want "$(q "SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname='$r'")" 0
     done ;;
-  db-0024-grant-matrix)  # Task 22: exactly the grants ADR-0012 lists, nothing more (Task 30, 0031: fddp_dispatch and fddp_stream have none; Task 31, 0032: nor fddp_alert_engine)
+  db-0024-grant-matrix)  # Task 22: exactly the grants ADR-0012 lists, nothing more (Task 30, 0031: fddp_dispatch and fddp_stream have none; Task 31, 0032: nor fddp_alert_engine; Task 33, 0033: fddp_alert_rules reads alerts)
     got=$(q "SELECT string_agg(x, ' ' ORDER BY x) FROM (
       SELECT r||':'||c.relname||':'||p AS x FROM unnest(string_to_array('$ROLES24', ' ')) r, pg_class c,
              unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
@@ -137,6 +137,7 @@ case "$ID" in
       fddp_query:tenants:SELECT fddp_query:model_versions:SELECT \
       fddp_alert_rules:tenants:SELECT fddp_alert_rules:alert_rules:SELECT fddp_alert_rules:alert_rules:INSERT fddp_alert_rules:alert_rules:UPDATE \
       fddp_alert_rules:alert_rules:DELETE fddp_alert_rules:model_versions:SELECT fddp_alert_rules:audit_outbox:INSERT \
+      fddp_alert_rules:alerts:SELECT \
       fddp_notification:tenants:SELECT fddp_notification:notification_channels:SELECT fddp_notification:notification_channels:INSERT \
       fddp_notification:notification_channels:UPDATE fddp_notification:notification_dispatches:SELECT fddp_notification:notification_dispatches:INSERT \
       fddp_notification:notification_dispatches:UPDATE fddp_notification:alerts:SELECT fddp_notification:audit_outbox:INSERT \
@@ -149,6 +150,8 @@ case "$ID" in
     done
     want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'notification_quarantine'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_notification', 'notification_quarantine', attname, 'SELECT')")" kafka_offset,kafka_partition,record_sha256,topic
     want "$(q "SELECT has_any_column_privilege('fddp_dispatch', 'notification_quarantine', 'SELECT, INSERT, UPDATE')")" f
+    # Task 33 (0033): the alert-rule service updates only status and resolved_at of alerts
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'alerts'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_alert_rules', 'alerts', attname, 'UPDATE')")" resolved_at,status
     # Task 31 (0032): the evaluator's column grants (quarantine conflict columns, the rule-lock UPDATE on
     # alert_rules.tenant_id) are gone with its table grants
     want "$(q "SELECT bool_or(has_any_column_privilege('fddp_alert_engine', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')) FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v')")" f
@@ -758,6 +761,45 @@ case "$ID" in
     want "$(PGDATABASE=$S q "SELECT count(*) FROM pg_proc WHERE proname = 'alert_engine_rules'")" 0
     want "$(PGDATABASE=$S q "SELECT has_table_privilege('fddp_alert_engine', 'alerts', 'SELECT')")" t
     echo "fddp_alert_engine: no table, column or sequence privilege; its ten functions (and the concept queue's two) only; tenant from the stored rule or alert; audit only its own records; open alerts only; fail-closed" ;;
+  db-0033-alerts-api)  # Task 33: fddp_alert_rules reads alerts and updates only status and resolved_at; fail-closed
+    AR=fddp_alert_rules
+    want "$(q "SELECT has_table_privilege('$AR', 'alerts', 'SELECT')")" t
+    want "$(q "SELECT has_table_privilege('$AR', 'alerts', 'INSERT') OR has_table_privilege('$AR', 'alerts', 'UPDATE') OR has_table_privilege('$AR', 'alerts', 'DELETE') OR has_table_privilege('$AR', 'alerts', 'TRUNCATE')")" f
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'alerts'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('$AR', 'alerts', attname, 'UPDATE')")" resolved_at,status
+    want "$(q "SELECT count(*) FROM pg_indexes WHERE tablename = 'alerts' AND indexname = 'idx_alerts_tenant_triggered'")" 1
+    # no other login gained anything on alerts
+    want "$(q "SELECT coalesce(string_agg(r, ' ' ORDER BY r), '') FROM unnest(ARRAY['fddp_registry','fddp_ingestion','fddp_baseline','fddp_query','fddp_alert_engine','fddp_dispatch','fddp_stream','fddp_batch']) r WHERE has_table_privilege(r, 'alerts', 'SELECT') OR has_any_column_privilege(r, 'alerts', 'UPDATE')")" ""
+    # probes with its own password: no insert, no other column, no delete; app.tenant_id alone shows nothing
+    as() { PGUSER=$AR PGPASSWORD="${AR}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'a33-probe', 'standard', 'us-east-1') RETURNING id")
+    M=$(q "INSERT INTO models (tenant_id, name) VALUES ('$T', 'a33') RETURNING id")
+    V=$(q "INSERT INTO model_versions (model_id, tenant_id, version_label, feature_schema, status) VALUES ('$M', '$T', 'v1', '{\"x\":\"number\"}', 'active') RETURNING id")
+    RU=$(q "INSERT INTO alert_rules (model_version_id, tenant_id, feature_name, metric_type, threshold, comparison) VALUES ('$V', '$T', 'x', 'psi', 0.2, 'gt') RETURNING id")
+    AL=$(q "INSERT INTO alerts (alert_rule_id, tenant_id, severity, status) VALUES ('$RU', '$T', 'warning', 'new') RETURNING id")
+    cleanup33() { q "DELETE FROM alerts WHERE tenant_id = '$T'; DELETE FROM alert_rules WHERE tenant_id = '$T'; DELETE FROM model_versions WHERE tenant_id = '$T'; DELETE FROM models WHERE tenant_id = '$T'; DELETE FROM tenants WHERE id = '$T'" >/dev/null 2>&1 || true; }
+    trap cleanup33 EXIT
+    refused() { if as -c "$1" >/dev/null 2>&1; then echo "$AR was allowed: $1"; exit 1; fi; }
+    refused "INSERT INTO alerts (alert_rule_id, tenant_id, severity, status) VALUES ('$RU', '$T', 'warning', 'new')"
+    refused "UPDATE alerts SET severity = 'critical' WHERE id = '$AL'"
+    refused "UPDATE alerts SET breach_count = 9 WHERE id = '$AL'"
+    refused "DELETE FROM alerts WHERE id = '$AL'"
+    want "$(as -c "BEGIN" -c "SET LOCAL app.tenant_id = '$T'" -c "SELECT count(*) FROM alerts WHERE id = '$AL'" -c "COMMIT" | grep -E '^[0-9]+$')" 0
+    want "$(q "SELECT status FROM alerts WHERE id = '$AL'")" new
+    # fail-closed: an unsafe fddp_alert_rules stops 0033 before any change
+    S=a33_failclosed_$$
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    restore33() { q "ALTER ROLE $AR NOCREATEDB" >/dev/null; q "DROP DATABASE IF EXISTS $S" >/dev/null; cleanup33; }
+    trap restore33 EXIT
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0033_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE $AR CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0033_alerts_api.sql >/tmp/a33-fc.log 2>&1; then
+      echo "0033 applied despite an unsafe $AR"; exit 1; fi
+    grep -q "fddp_alert_rules exists with an unsafe attribute" /tmp/a33-fc.log || { echo "unexpected error: $(tail -2 /tmp/a33-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT has_table_privilege('$AR', 'alerts', 'SELECT')")" f
+    echo "fddp_alert_rules: SELECT on alerts, UPDATE of status and resolved_at only; no insert, delete or other column; app.tenant_id alone shows nothing; fail-closed" ;;
   *) echo "unknown check: $ID"; exit 2 ;;
 esac
 echo "OK $ID"
