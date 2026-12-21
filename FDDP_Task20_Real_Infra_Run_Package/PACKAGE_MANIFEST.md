@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r52 (2026-12-21, owner-approved):** Task 33 close-out, docs only (see `CHANGELOG_r52.md`): ADR-0023 Accepted, `0033` approved for deployment, Task 33 complete. The checkpoint tree is still 596 files.
+
 > **r51 (2026-12-21, owner-approved):** Task 33, the alerts inbox (see `CHANGELOG_r51.md`): `listAlerts` and `updateAlert` in the alert-rule service, migration `0033`, two audit actions, the gateway routes and the dashboard's Alerts view; ADR-0023. The verification kits are unchanged. The checkpoint tree is now 596 files.
 
 > **r50 (2026-12-21, owner-approved):** Task 32 close-out, docs only (see `CHANGELOG_r50.md`): ADR-0022 Accepted, the deployment order approved, Task 32 complete. The checkpoint tree is still 586 files.
@@ -101,7 +103,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `66287067aa6664da12972f1b56e4d88e13b750c4b3cac84e3d720b396ae652cf` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `ba31b2cac5366b29e2673f413da5d81b32086c658132c319bbf93946a34f030d` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 
