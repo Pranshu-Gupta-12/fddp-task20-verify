@@ -150,7 +150,7 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
 }
 step harness-roles role_passwords
 # Task 22 checks that need the role passwords (and, for ts-0004, the TSDB migrations).
-for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch db-0028-performance-spec ts-0007-concept db-0029-backfill ts-0008-reprocess db-0030-concept-queue db-0031-worker-logins db-0032-alert-engine-login db-0033-alerts-api db-0034-users; do
+for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch db-0028-performance-spec ts-0007-concept db-0029-backfill ts-0008-reprocess db-0030-concept-queue db-0031-worker-logins db-0032-alert-engine-login db-0033-alerts-api db-0034-users db-0035-api-keys; do
   step "$c" bash "$H/db-checks.sh" "$c" "$R"
 done
 # Task 25 (migrations 0026, timeseries/0005, ADR-0015): one assertion key per run, loaded into both
@@ -299,6 +299,9 @@ step alerts-e2e bash "$H/alerts-e2e.sh" "$R" "$W/alerts" "$W/venv/bin/python" "$
 
 # ---- 7k. Task 34: accounts end to end (Keycloak sign-up → gateway → RBAC service → Keycloak attributes) ----
 step accounts-e2e bash "$H/accounts-e2e.sh" "$R" "$W/accounts" "$W/venv/bin/python" "$O/go/apps/api-gateway.json" "$O/logs/accounts-e2e-envoy.log"
+
+# ---- 7l. Task 35: workspace settings and API keys end to end (gateway → RBAC service; keys on ingestion) ----
+step apikeys-e2e bash "$H/apikeys-e2e.sh" "$R" "$W/apikeys" "$W/venv/bin/python" "$O/go/apps/api-gateway.json" "$O/logs/apikeys-e2e-envoy.log"
 
 # ---- 8. dev stack down (Task 3), last ----
 stack_down() {

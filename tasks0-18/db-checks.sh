@@ -808,9 +808,10 @@ case "$ID" in
     got=$(q "SELECT string_agg(c.relname||':'||p, ' ' ORDER BY c.relname, p) FROM pg_class c,
                unnest(ARRAY['DELETE','INSERT','REFERENCES','SELECT','TRIGGER','TRUNCATE','UPDATE']) p
               WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('$RB', c.oid, p)")
-    want "$got" "audit_outbox:INSERT tenants:SELECT users:DELETE users:INSERT users:SELECT"
+    # r58 (Task 35, 0035): plus api_keys SELECT/INSERT (and the column grants checked in db-0035-api-keys)
+    want "$got" "api_keys:INSERT api_keys:SELECT audit_outbox:INSERT tenants:SELECT users:DELETE users:INSERT users:SELECT"
     want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'users'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('$RB', 'users', attname, 'UPDATE')")" role
-    want "$(q "SELECT has_any_column_privilege('$RB', 'tenants', 'INSERT, UPDATE')")" f
+    want "$(q "SELECT has_any_column_privilege('$RB', 'tenants', 'INSERT')")" f
     want "$(q "SELECT count(*) FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'last_sign_in_at'")" 1
     # the definer function: fddp_rbac only, not PUBLIC, no older login
     want "$(q "SELECT prosecdef FROM pg_proc WHERE proname = 'rbac_sign_in'")" t
@@ -859,6 +860,44 @@ case "$ID" in
     grep -q "fddp_rbac exists with an unsafe attribute" /tmp/u34-fc.log || { echo "unexpected error: $(tail -2 /tmp/u34-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT count(*) FROM pg_proc WHERE proname = 'rbac_sign_in'")" 0
     echo "fddp_rbac: tenants read, users read/insert/delete and role update, audit insert; nothing without an assertion; rbac_sign_in for it only (unverified refused, new workspace, invite linked); fail-closed" ;;
+  db-0035-api-keys)  # Task 35: fddp_rbac changes a tenant's name and retention only, reads/creates api_keys and sets revoked_at only; fail-closed
+    RB=fddp_rbac
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'tenants'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('$RB', 'tenants', attname, 'UPDATE')")" name,retention_policy
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'api_keys'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('$RB', 'api_keys', attname, 'UPDATE')")" revoked_at
+    want "$(q "SELECT has_table_privilege('$RB', 'api_keys', 'DELETE') OR has_table_privilege('$RB', 'api_keys', 'TRUNCATE')")" f
+    want "$(q "SELECT count(*) FROM pg_policy WHERE polrelid = 'api_keys'::regclass AND polname = 'tenant_assertion_rbac' AND NOT polpermissive")" 1
+    # no other request-path login gained anything on api_keys (the gateway reads keys only through the lookup function)
+    want "$(q "SELECT coalesce(string_agg(r, ' ' ORDER BY r), '') FROM unnest(string_to_array('$ROLES24 fddp_gateway', ' ')) r WHERE has_table_privilege(r, 'api_keys', 'SELECT') OR has_any_column_privilege(r, 'api_keys', 'INSERT, UPDATE')")" ""
+    as() { PGUSER=$RB PGPASSWORD="${RB}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'k35-probe', 'standard', 'us-east-1') RETURNING id")
+    K=$(q "INSERT INTO api_keys (tenant_id, hashed_key, scopes) VALUES ('$T', 'k35-probe-$$', '{ingest}') RETURNING id")
+    cleanup35() { q "DELETE FROM api_keys WHERE tenant_id = '$T'; DELETE FROM tenants WHERE id = '$T'" >/dev/null 2>&1 || true; }
+    trap cleanup35 EXIT
+    refused() { if as -c "$1" >/dev/null 2>&1; then echo "$RB was allowed: $1"; exit 1; fi; }
+    refused "UPDATE tenants SET tier = 'enterprise' WHERE id = '$T'"
+    refused "UPDATE tenants SET status = 'suspended' WHERE id = '$T'"
+    refused "UPDATE api_keys SET scopes = '{query:read}' WHERE id = '$K'"
+    refused "UPDATE api_keys SET hashed_key = 'x' WHERE id = '$K'"
+    refused "DELETE FROM api_keys WHERE id = '$K'"
+    # without the gateway's assertion, app.tenant_id alone shows no key and changes nothing
+    want "$(as -c "BEGIN" -c "SET LOCAL app.tenant_id = '$T'" -c "SELECT count(*) FROM api_keys" -c "COMMIT" | grep -E '^[0-9]+$')" 0
+    as -c "BEGIN" -c "SET LOCAL app.tenant_id = '$T'" -c "UPDATE api_keys SET revoked_at = now() WHERE id = '$K'" -c "COMMIT" >/dev/null
+    want "$(q "SELECT revoked_at IS NULL FROM api_keys WHERE id = '$K'")" t
+    # fail-closed: an unsafe fddp_rbac stops 0035 before any change
+    S=k35_failclosed_$$
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    restore35() { q "ALTER ROLE $RB NOCREATEDB" >/dev/null; q "DROP DATABASE IF EXISTS $S" >/dev/null; cleanup35; }
+    trap restore35 EXIT
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0035_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE $RB CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0035_tenant_settings_api_keys.sql >/tmp/k35-fc.log 2>&1; then
+      echo "0035 applied despite an unsafe $RB"; exit 1; fi
+    grep -q "fddp_rbac exists with an unsafe attribute" /tmp/k35-fc.log || { echo "unexpected error: $(tail -2 /tmp/k35-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT has_table_privilege('$RB', 'api_keys', 'SELECT')")" f
+    echo "fddp_rbac: tenants name/retention only, api_keys read/insert and revoked_at only, nothing without an assertion; fail-closed" ;;
   *) echo "unknown check: $ID"; exit 2 ;;
 esac
 echo "OK $ID"

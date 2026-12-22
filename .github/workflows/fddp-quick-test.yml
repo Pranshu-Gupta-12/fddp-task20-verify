@@ -1,21 +1,21 @@
 # fddp-quick-test: a QUICK CHECK, NOT AN ACCEPTANCE RUN.
 #
-# Runs one harness step (default: accounts-e2e, Task 34) with only the setup it
+# Runs one harness step (accounts-e2e, Task 34, or apikeys-e2e, Task 35) with only the setup it
 # needs, against the same checkpoint as the full workflow, so a fix to that
 # step can be tried in minutes instead of a full run. It reuses
 # tasks0-18/run-acceptance.sh unchanged except for its ONLY_STEPS filter (unset
 # in the full run, where every step runs as before). No `verify` job, no other
-# suite, no checklist evaluation: its result never counts as acceptance. Task 34
-# still needs one full fddp-task20-real-infra run with include_ae79 ticked and
-# 0 FAIL.
+# suite, no checklist evaluation: its result never counts as acceptance. The
+# task (Task 34: accounts-e2e; Task 35: apikeys-e2e) still needs one full
+# fddp-task20-real-infra run with include_ae79 ticked and 0 FAIL.
 name: fddp-quick-test
 on:
   workflow_dispatch:
     inputs:
       step:
-        description: "Harness step to try (only accounts-e2e is supported)"
+        description: "Harness step to try"
         type: choice
-        options: [accounts-e2e]
+        options: [accounts-e2e, apikeys-e2e]
         default: accounts-e2e
 permissions:
   contents: read
@@ -33,7 +33,7 @@ jobs:
     steps:
       - name: NOT AN ACCEPTANCE RUN
         run: |
-          echo "::warning title=Quick test, not acceptance::Only '${{ inputs.step }}' and its setup run here; no checklist is evaluated. Task 34 still needs one full fddp-task20-real-infra run with include_ae79 ticked and 0 FAIL."
+          echo "::warning title=Quick test, not acceptance::Only '${{ inputs.step }}' and its setup run here; no checklist is evaluated. The task still needs one full fddp-task20-real-infra run with include_ae79 ticked and 0 FAIL."
       - uses: actions/checkout@v4
       - name: Package integrity
         working-directory: FDDP_Task20_Real_Infra_Run_Package
@@ -70,7 +70,7 @@ jobs:
             echo "# QUICK TEST - NOT AN ACCEPTANCE RUN"
             echo
             echo "Workflow fddp-quick-test, step '${{ inputs.step }}', commit ${GITHUB_SHA::7}. Only this step and its setup ran;"
-            echo "no checklist was evaluated and this result does not count as acceptance. Task 34 still needs one"
+            echo "no checklist was evaluated and this result does not count as acceptance. The task still needs one"
             echo "full fddp-task20-real-infra run with include_ae79 ticked and 0 FAIL."
             echo
             echo "| Step | Exit |"
