@@ -149,7 +149,10 @@ try:
     svc = (t or {}).get("access_token", "")
     if svc and uid:
         payload = json.loads(base64.urlsafe_b64decode(svc.split(".")[1] + "=="))
-        steps.append("token claims: sub " + ("present" if payload.get("sub") else "ABSENT") +
+        has_scope = "kc-admin-api" in str(payload.get("scope", "")).split()
+        bad = bad or not has_scope  # r56: Keycloak 26.8.2 refuses Admin API tokens without it (run #56)
+        steps.append("token claims: scope kc-admin-api " + ("present" if has_scope else "ABSENT") +
+                     ", sub " + ("present" if payload.get("sub") else "ABSENT") +
                      ", realm-management roles " + ",".join(sorted(payload.get("resource_access", {}).get("realm-management", {}).get("roles", []))))
         st, rep, _ = req("accounts reads the user", "GET", f"/admin/realms/{realm}/users/{uid}", token=svc)
         if rep is not None:

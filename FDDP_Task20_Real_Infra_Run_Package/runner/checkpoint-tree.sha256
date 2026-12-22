@@ -215,7 +215,7 @@ b49594cdff07e3d9c6f9495bd4b71d79fd6313e8642d08818c609eca5b7bccf0  ./feature-drif
 7f213b8cf0055fe42558e4901db7f44582dba4c1aab799550cad56392d1ae611  ./feature-drift-platform/apps/query-service/server.go
 9a0dc0e346534c220e6e95169b822feb62329f7b672bf5b539a9b0e0e60fa695  ./feature-drift-platform/apps/query-service/validation.go
 91d215d424de7b2df0449765103b0bb3b13b7f8cc965a0f327eb51287eb5b56d  ./feature-drift-platform/apps/query-service/validation_test.go
-13a32a508fe4ee870ac0b4778a3b1aba05fdcb0df1c819e0701932e5c08d2a93  ./feature-drift-platform/apps/rbac-service/README.md
+768ecc443b5ed275391346babc0f6d2f435dac58f7473f35f39d48ceea940f2a  ./feature-drift-platform/apps/rbac-service/README.md
 5542e0f9b670ce4881987fb36aa4e5d6be3313faf71976c864f802544e700e11  ./feature-drift-platform/apps/rbac-service/db.go
 539be942808aee83cf1862bedb15ae8dbca80a6699c8ca3fd0c87854f21dd574  ./feature-drift-platform/apps/rbac-service/go.mod
 3efbcf390b2e5de826c36b035f6c57f95f62fc116de1b8d4b52a5622ed04a5a8  ./feature-drift-platform/apps/rbac-service/go.sum
@@ -311,7 +311,7 @@ ceca025145a3587ecca59e144890d9a991c2cb378c4d11a3f93b9de8d771f4d6  ./feature-drif
 2615fd1f25f3162794322cca38ef6c62956f6f0e59200842cdb5fe69f28e667a  ./feature-drift-platform/docs/architecture/ADR-0021-narrow-alert-engine-login.md
 397eb89818e3382dca82718d94393a7cf303bdb7d4ecbbfa679219ae7f81e8c9  ./feature-drift-platform/docs/architecture/ADR-0022-reprocess-jobs-screen.md
 be4caf2acb1ea658a783855b1bd1f72cc50f4d4012c4267f666a955559ae67ec  ./feature-drift-platform/docs/architecture/ADR-0023-alerts-inbox.md
-1a1102d4b9ec22f8ffe72e99b1eed0cfcb812ba500c99b4ae714a6c983cb04a0  ./feature-drift-platform/docs/architecture/ADR-0024-accounts-and-sign-up.md
+6e140d5b089f55b7537d81206f5c2e1c80711f4773360f1b30ebde39243fe204  ./feature-drift-platform/docs/architecture/ADR-0024-accounts-and-sign-up.md
 6fb617ea7b947edb3e13f709037011a14bc6ef5eb3c10ffa44993e0cc707e38e  ./feature-drift-platform/docs/architecture/Feature_Drift_Detection_Platform_EDD.md
 642b6db5bdac548814df6df917a64171070dd34ca7da3879c8c1e6580fb9f7ce  ./feature-drift-platform/docs/architecture/README.md
 de669186a1df202ff7ec4ba4c825fb4bc1d7456a34959d3007146c16cbdd193d  ./feature-drift-platform/docs/architecture/Task_19_Decision_Addendum.md
@@ -470,10 +470,10 @@ bb6b8717d8dcd05ca8260ad461092edb51ebbd2d77adb617ead996286f96736a  ./feature-drif
 fa09aea97185df2e6af75a0907bff4e898909fc7cec84a5941cc45612354eb38  ./feature-drift-platform/sdks/node-sdk/README.md
 e847404615957bd3a51943f1dcc11de517bd0664b1dd65191f8100a0f4f62fb9  ./feature-drift-platform/sdks/python-sdk/README.md
 10a6ff30ad071baec00d3ecba00e7c031f454c910ee92feab3f442a71d0b4903  ./feature-drift-platform/tools/local-dev-stack/.env.example
-2b440a3dc2ff0badfc8e13d06b30b8e7de4695090058cc69336a239186e572e5  ./feature-drift-platform/tools/local-dev-stack/README.md
+1b42472bb1da26ebd417b559ca5b2652aaea0bd62d778d33aac5a05ef42c4405  ./feature-drift-platform/tools/local-dev-stack/README.md
 878eb5c6e2ead86f618bff54e3023164ce74eebedb71a97dd12b62eedada673e  ./feature-drift-platform/tools/local-dev-stack/docker-compose.yml
 2b03a6b7f39e35b1ba4763331f620f4b7418f1cfba829cb451a858d257396b6b  ./feature-drift-platform/tools/local-dev-stack/keycloak/docker-compose.keycloak.yml
-a304c090d671fc2a0a7b10b429050c15d02a0ef954da99eb084c471da8b0d7db  ./feature-drift-platform/tools/local-dev-stack/keycloak/setup_realm.py
+d09f278d855289cabb962e88480c6151c9caebf85eae3f5987c0af20e57a5d3d  ./feature-drift-platform/tools/local-dev-stack/keycloak/setup_realm.py
 99ac98ea121c8dbcceb1d351b4655e292c9db2ecc8f249bcc2579dc9670617dc  ./feature-drift-platform/tools/local-dev-stack/keycloak/themes/fddp/login/resources/css/fddp.css
 5e9b52e2e3720ed3983e508193ad2d3000b20f8d538ec878de76954944a4207d  ./feature-drift-platform/tools/local-dev-stack/keycloak/themes/fddp/login/theme.properties
 1a809b6ecaf84a1bd1d35632935fc9e28f97651e10e632466b8f8b9ab217b033  ./feature-drift-platform/tools/local-dev-stack/minio/Dockerfile

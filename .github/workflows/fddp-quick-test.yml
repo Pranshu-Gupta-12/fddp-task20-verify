@@ -1,0 +1,96 @@
+# fddp-quick-test: a QUICK CHECK, NOT AN ACCEPTANCE RUN.
+#
+# Runs one harness step (default: accounts-e2e, Task 34) with only the setup it
+# needs, against the same checkpoint as the full workflow, so a fix to that
+# step can be tried in minutes instead of a full run. It reuses
+# tasks0-18/run-acceptance.sh unchanged except for its ONLY_STEPS filter (unset
+# in the full run, where every step runs as before). No `verify` job, no other
+# suite, no checklist evaluation: its result never counts as acceptance. Task 34
+# still needs one full fddp-task20-real-infra run with include_ae79 ticked and
+# 0 FAIL.
+name: fddp-quick-test
+on:
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "Harness step to try (only accounts-e2e is supported)"
+        type: choice
+        options: [accounts-e2e]
+        default: accounts-e2e
+permissions:
+  contents: read
+jobs:
+  quick-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # The setup accounts-e2e depends on (run-acceptance.sh): the dev stack, the harness database and
+      # Redis, the OLTP and TimescaleDB migrations, the login passwords, the run's tenant-assertion key,
+      # the Python venv (realm script, Envoy config rendering); then the step; then the stack down.
+      ONLY_STEPS: >-
+        dev-stack-healthy harness-setup db-migrate-all ts-migrate harness-roles
+        harness-assertion-key harness-venv ${{ inputs.step }} dev-stack-down-keeps-volumes
+    steps:
+      - name: NOT AN ACCEPTANCE RUN
+        run: |
+          echo "::warning title=Quick test, not acceptance::Only '${{ inputs.step }}' and its setup run here; no checklist is evaluated. Task 34 still needs one full fddp-task20-real-infra run with include_ae79 ticked and 0 FAIL."
+      - uses: actions/checkout@v4
+      - name: Package integrity
+        working-directory: FDDP_Task20_Real_Infra_Run_Package
+        run: sha256sum -c --quiet SHA256SUMS.txt
+      - name: Unpack the checkpoint
+        run: |
+          set -euo pipefail
+          zips=(FDDP_Task20_Real_Infra_Run_Package/inputs/feature-drift-platform-*.zip)
+          [ "${#zips[@]}" = 1 ] || { echo "expected one checkpoint zip"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/ckpt" && unzip -q "${zips[0]}" -d "$RUNNER_TEMP/ckpt"
+          echo "REPO=$RUNNER_TEMP/ckpt/feature-drift-platform" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_TEMP/quick-test-out" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.7"
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Tools (psql)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+          psql --version
+      - name: Run the step and its setup only
+        run: bash tasks0-18/run-acceptance.sh "$REPO" "$OUT"
+      - name: Result (quick test, not acceptance)
+        if: always()
+        run: |
+          set -uo pipefail
+          steps="$OUT/steps.tsv"
+          {
+            echo "# QUICK TEST - NOT AN ACCEPTANCE RUN"
+            echo
+            echo "Workflow fddp-quick-test, step '${{ inputs.step }}', commit ${GITHUB_SHA::7}. Only this step and its setup ran;"
+            echo "no checklist was evaluated and this result does not count as acceptance. Task 34 still needs one"
+            echo "full fddp-task20-real-infra run with include_ae79 ticked and 0 FAIL."
+            echo
+            echo "| Step | Exit |"
+            echo "|---|---|"
+            [ -f "$steps" ] && awk -F'\t' '{print "| " $1 " | " $2 " |"}' "$steps"
+          } > "$OUT/RESULTS.md"
+          cat "$OUT/RESULTS.md"
+          [ -f "$steps" ] && grep -q $'^${{ inputs.step }}\t' "$steps" && ! awk -F'\t' '$2 != 0 {bad=1} END {exit !bad}' "$steps"
+      - name: Stop anything left running (always)
+        if: always()
+        run: |
+          docker rm -f fddp-harness-redis >/dev/null 2>&1 || true
+          docker compose -f "$REPO/tools/local-dev-stack/docker-compose.yml" down -v >/dev/null 2>&1 || true
+      - name: Sanitize results (R-77)
+        if: always()
+        run: python3 -I tasks0-18/sanitize-results.py "$OUT" "$RUNNER_TEMP/quick-test-upload" "$REPO"
+      - name: Upload sanitized results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fddp-quick-test-results
+          path: ${{ runner.temp }}/quick-test-upload/
+          retention-days: 14

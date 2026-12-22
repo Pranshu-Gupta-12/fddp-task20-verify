@@ -22,8 +22,12 @@ W="$O/work"; mkdir -p "$O/logs" "$O/go" "$O/py" "$O/ts" "$W"
 : > "$O/steps.tsv"
 export PYTHONDONTWRITEBYTECODE=1 PIP_DISABLE_PIP_VERSION_CHECK=1 GOFLAGS=-mod=readonly GOTOOLCHAIN=local
 
+# ONLY_STEPS (quick test workflow only, fddp-quick-test.yml): a space-separated list of step ids; every
+# other step is skipped and not recorded. Unset (the full acceptance run): every step runs, as before.
+ONLY_STEPS="${ONLY_STEPS:-}"
 step() {  # step <id> <command...>
   local id="$1"; shift
+  if [ -n "$ONLY_STEPS" ] && [[ " $ONLY_STEPS " != *" $id "* ]]; then return 0; fi
   echo "::group::$id"
   ( set -o pipefail; "$@" ) > "$O/logs/$id.log" 2>&1
   local rc=$?

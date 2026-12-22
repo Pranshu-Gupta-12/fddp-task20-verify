@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r56 (2026-12-22, owner-approved):** fix for run #56's T34-11 (see `CHANGELOG_r56.md`): `setup_realm.py` gives the accounts client Keycloak's built-in client scope `kc-admin-api`, which the Admin REST API requires from Keycloak 26.8.2. The verification kits are unchanged. The checkpoint tree is still 624 files.
+
 > **r55 (2026-12-22, owner-approved):** RBAC service diagnostics for run #55's T34-11 (see `CHANGELOG_r55.md`): its Keycloak errors name the step, the HTTP status and Keycloak's error code. The verification kits are unchanged. The checkpoint tree is still 624 files.
 
 > **r53 (2026-12-22, owner-approved):** Task 34, accounts and sign-up (see `CHANGELOG_r53.md`): the RBAC service (invite, role, remove, the gateway's sign-in lookup), migration `0034`, three audit actions, the gateway's lookup and routes, local Keycloak (realm script, theme, Mailpit), ADR-0024; and the dashboard redesign. The verification kits are unchanged. The checkpoint tree is now 624 files.
@@ -107,7 +109,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `be6036bad752975d1f6a57d11a4372ae5395d3da98457d853fc0968691800483` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `b12d8f14b3e2bb13cbe9d796fa3b61b8c81a213cc8ee644b089e3aed74c51dc7` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 
