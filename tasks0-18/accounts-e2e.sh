@@ -28,7 +28,10 @@ ORIGIN=http://127.0.0.1:18300
 KC=http://127.0.0.1:18181
 REALM=fddp
 SECRETS="$W/secrets.txt"
-fail() { echo "FAIL: $*"; for f in logs/*.log; do echo "--- $f (tail)"; tail -n 30 "$f" | grep -v -F -f "$SECRETS" 2>/dev/null || tail -n 30 "$f"; done; exit 1; }
+fail() { echo "FAIL: $*"
+  # r55: Keycloak's own warnings and errors while it still runs (its log file is written only at the end)
+  echo "--- Keycloak WARN/ERROR (tail)"; docker logs "$KC_NAME" 2>&1 | grep -E ' (WARN|ERROR) ' | grep -v -F -f "$SECRETS" 2>/dev/null | tail -n 25 || true
+  for f in logs/*.log; do echo "--- $f (tail)"; tail -n 30 "$f" | grep -v -F -f "$SECRETS" 2>/dev/null || tail -n 30 "$f"; done; exit 1; }
 ok() { echo "OK $*"; }
 PIDS=()
 STOPPED=0
@@ -94,6 +97,79 @@ if ! grep -q "css/fddp.css" "$W/signin-page.html"; then
   fail "Keycloak's sign-in page does not use the fddp theme"
 fi
 ok "realm set up by setup_realm.py (idempotent); the sign-in page uses the fddp theme"
+
+# r55 (run #55: the RBAC service's Keycloak call failed, which one was not visible): the accounts client's
+# own login does what the RBAC service does at sign-in, on a throw-away user made by the admin: client-
+# credentials token, read the user, save it with tenant_id and role, read back, sign out. Prints each step's
+# HTTP status and Keycloak's error code; never a token, secret or the user's address.
+env KC="$KC" REALM="$REALM" KC_ADMIN_PW="$KC_ADMIN_PW" ACC_SECRET="$ACC_SECRET" PROBE_EMAIL="probe-$(rand 5)@example.test" \
+    "$PY" -I - > logs/accounts-probe.log 2>&1 <<'PYEOF' || { cat logs/accounts-probe.log; fail "the accounts client cannot do what the RBAC service needs (see the probe above)"; }
+import base64, json, os, re, urllib.error, urllib.parse, urllib.request
+kc, realm = os.environ["KC"], os.environ["REALM"]
+steps, bad = [], False
+
+def req(name, method, path, token=None, body=None, form=None, basic=None):
+    global bad
+    data, h = None, {}
+    if form is not None:
+        data, h["Content-Type"] = urllib.parse.urlencode(form).encode(), "application/x-www-form-urlencoded"
+    elif body is not None:
+        data, h["Content-Type"] = json.dumps(body).encode(), "application/json"
+    if token:
+        h["Authorization"] = "Bearer " + token
+    if basic:
+        h["Authorization"] = "Basic " + base64.b64encode(basic.encode()).decode()
+    r = urllib.request.Request(kc + path, data=data, headers=h, method=method)
+    try:
+        with urllib.request.urlopen(r, timeout=30) as resp:
+            raw = resp.read()
+            steps.append(f"{name} {resp.status}")
+            return resp.status, (json.loads(raw) if raw else None), resp.headers
+    except urllib.error.HTTPError as e:
+        code = ""
+        try:
+            j = json.loads(e.read() or b"{}")
+            code = re.sub(r"[^A-Za-z0-9._: -]", "", str(j.get("error") or j.get("errorMessage") or ""))[:80]
+        except ValueError:
+            pass
+        steps.append(f"{name} {e.code}" + (f" ({code})" if code else ""))
+        bad = True
+        return e.code, None, e.headers
+
+_, t, _ = req("admin token", "POST", "/realms/master/protocol/openid-connect/token",
+              form={"grant_type": "password", "client_id": "admin-cli", "username": "admin", "password": os.environ["KC_ADMIN_PW"]})
+admin = t["access_token"]
+email = os.environ["PROBE_EMAIL"]
+st, _, hd = req("admin creates probe user", "POST", f"/admin/realms/{realm}/users", token=admin, body={
+    "username": email, "email": email, "emailVerified": True, "enabled": True, "firstName": "Probe", "lastName": "Tester"})
+uid = (hd.get("Location") or "").rstrip("/").rsplit("/", 1)[-1] if st == 201 else ""
+try:
+    st, t, _ = req("accounts token (client credentials)", "POST", f"/realms/{realm}/protocol/openid-connect/token",
+                   form={"grant_type": "client_credentials"}, basic="fddp-accounts:" + os.environ["ACC_SECRET"])
+    svc = (t or {}).get("access_token", "")
+    if svc and uid:
+        payload = json.loads(base64.urlsafe_b64decode(svc.split(".")[1] + "=="))
+        steps.append("token claims: sub " + ("present" if payload.get("sub") else "ABSENT") +
+                     ", realm-management roles " + ",".join(sorted(payload.get("resource_access", {}).get("realm-management", {}).get("roles", []))))
+        st, rep, _ = req("accounts reads the user", "GET", f"/admin/realms/{realm}/users/{uid}", token=svc)
+        if rep is not None:
+            rep.setdefault("attributes", {})
+            rep["attributes"].update({"tenant_id": ["00000000-0000-4000-8000-000000000034"], "role": ["viewer"]})
+            req("accounts saves the user with tenant_id and role", "PUT", f"/admin/realms/{realm}/users/{uid}", token=svc, body=rep)
+            _, back, _ = req("admin reads it back", "GET", f"/admin/realms/{realm}/users/{uid}", token=admin)
+            got = (back or {}).get("attributes") or {}
+            kept = got.get("tenant_id") == ["00000000-0000-4000-8000-000000000034"] and got.get("role") == ["viewer"]
+            steps.append("attributes kept: " + ("yes" if kept else "NO"))
+            bad = bad or not kept
+        req("accounts signs the user out", "POST", f"/admin/realms/{realm}/users/{uid}/logout", token=svc)
+finally:
+    if uid:
+        req("admin deletes probe user", "DELETE", f"/admin/realms/{realm}/users/{uid}", token=admin)
+print("accounts probe: " + "; ".join(steps))
+raise SystemExit(1 if bad else 0)
+PYEOF
+cat logs/accounts-probe.log
+ok "the accounts client reads and saves a user's tenant_id and role and signs them out"
 
 # ---- 3. RBAC service, auth service, Envoy ----
 ISS="$KC/realms/$REALM"

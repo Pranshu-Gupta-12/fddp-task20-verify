@@ -222,14 +222,14 @@ b49594cdff07e3d9c6f9495bd4b71d79fd6313e8642d08818c609eca5b7bccf0  ./feature-drif
 314c635a95e366aa573c745086912f8a88b1f126d70ee719967113362734aa92  ./feature-drift-platform/apps/rbac-service/handlers.go
 5a1fe80ba6534cbbfddedaeff0bca1ecaceab43816b38af0a293769a0467a162  ./feature-drift-platform/apps/rbac-service/helpers_test.go
 2233176fc5f037a033dfd603723c603bcfacd6f94174e19963ae87cb588977ab  ./feature-drift-platform/apps/rbac-service/json.go
-38bdb1f34593edab01997edb2dd2c3030599b297fb86809d78b18e48aaaf8a43  ./feature-drift-platform/apps/rbac-service/keycloak.go
+a5929323f2bda72338d005f4b60939e6768b461344da51121cf4285dbb756468  ./feature-drift-platform/apps/rbac-service/keycloak.go
 21472177b05cc59e8834f700518e22718e0e155edd8b176f8e100437da42f8f7  ./feature-drift-platform/apps/rbac-service/main.go
-0153a5dc2b90a649fa05aec14fd19e3997b65db226a4c4674cdd93cb915c135a  ./feature-drift-platform/apps/rbac-service/r34_keycloak_test.go
+c7c0fab23994cdff9c42320b18bce75b1063e9ae972fce4e2c9f6d23e2bb50e7  ./feature-drift-platform/apps/rbac-service/r34_keycloak_test.go
 f5d5f94112226d13577d8e1edbef69f5191e68fba69d56db4f6f7c4136d7dd6d  ./feature-drift-platform/apps/rbac-service/r34_users_integration_test.go
 89832262902c3e006fd2efd494ccca3eff36aad254349cdf47853904d27c8fc3  ./feature-drift-platform/apps/rbac-service/r34_users_test.go
 6b8461580cc5f08dc6651c92b9861d21f97eeb3e4274320015c61259224ef2a4  ./feature-drift-platform/apps/rbac-service/server.go
 9f3d3e3544070e66bc270dc2c5d99cbd3fab8b1857e983d8819cccc3126034fc  ./feature-drift-platform/apps/rbac-service/users.go
-8fcfd2bb73c1454139faa7fa70cb9fd36c4faa2df1efc0c0fa1c76935ef3b602  ./feature-drift-platform/apps/rbac-service/users_pgx.go
+45ca61ee25a31254cb249ae664799d45283a12a4441c5dc7ca9870c3d40c612b  ./feature-drift-platform/apps/rbac-service/users_pgx.go
 873cc3e09ff7cf300048933120ec02fc6649ce3af871981dddc674ff51fc8afb  ./feature-drift-platform/apps/web-dashboard/README.md
 7ac1abc3ae504224f1c236eef77c691795f9a2386c662aa04be1b6db347c4a78  ./feature-drift-platform/apps/web-dashboard/index.html
 32f1a869af8927b1315572b96229892a82f0d5cce3e1e3d7387f12d4345633d3  ./feature-drift-platform/apps/web-dashboard/openapi-ts.config.ts
