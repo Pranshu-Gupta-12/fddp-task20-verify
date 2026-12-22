@@ -898,6 +898,62 @@ case "$ID" in
     grep -q "fddp_rbac exists with an unsafe attribute" /tmp/k35-fc.log || { echo "unexpected error: $(tail -2 /tmp/k35-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT has_table_privilege('$RB', 'api_keys', 'SELECT')")" f
     echo "fddp_rbac: tenants name/retention only, api_keys read/insert and revoked_at only, nothing without an assertion; fail-closed" ;;
+  db-0036-audit-log)  # Task 36: fddp_audit_reader reads pointers and its exports only; fddp_audit_exporter has definer functions only; fail-closed
+    RD=fddp_audit_reader; EX=fddp_audit_exporter
+    for r in $RD $EX; do
+      want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$r'")" t
+    done
+    got=$(q "SELECT string_agg(c.relname||':'||p, ' ' ORDER BY c.relname, p) FROM pg_class c,
+               unnest(ARRAY['DELETE','INSERT','REFERENCES','SELECT','TRIGGER','TRUNCATE','UPDATE']) p
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('$RD', c.oid, p)")
+    want "$got" "audit_exports:INSERT audit_exports:SELECT audit_log_pointers:SELECT audit_outbox:INSERT tenants:SELECT"
+    want "$(q "SELECT count(*) FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('$EX', c.oid, 'SELECT, INSERT, UPDATE, DELETE')")" 0
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND proname LIKE 'audit\\_export\\_%' AND has_function_privilege('$EX', oid, 'EXECUTE')")" "audit_export_claim audit_export_expired audit_export_fail audit_export_finish audit_export_mark_expired audit_export_rows"
+    want "$(q "SELECT count(*) FROM pg_proc WHERE proname LIKE 'audit\\_export\\_%' AND (has_function_privilege('$RD', oid, 'EXECUTE') OR has_function_privilege('public', oid, 'EXECUTE'))")" 0
+    want "$(q "SELECT relrowsecurity FROM pg_class WHERE oid = 'audit_exports'::regclass")" t
+    want "$(q "SELECT count(*) FROM pg_policy WHERE polname = 'tenant_assertion_audit_reader' AND NOT polpermissive")" 4
+    # probes: the reader without the gateway's assertion sees no pointer; the exporter reads no table directly
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'x36-probe-$$', 'standard', 'us-east-1') RETURNING id")
+    O=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'x36-other-$$', 'standard', 'us-east-1') RETURNING id")
+    for tt in $T $T $O; do
+      q "INSERT INTO audit_log_pointers (tenant_id, event_ref, summary, event_id, action, resource_type, resource_id, actor_subject, actor_type, payload_sha256, occurred_at)
+         VALUES ('$tt', 'audit/$tt/x', 'probe', gen_random_uuid(), 'tenant.updated', 'tenant', '$tt', 'probe', 'system', repeat('a', 64), now())" >/dev/null
+    done
+    rd() { PGUSER=$RD PGPASSWORD="${RD}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    ex() { PGUSER=$EX PGPASSWORD="${EX}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    want "$(rd -c "BEGIN" -c "SET LOCAL app.tenant_id = '$T'" -c "SELECT count(*) FROM audit_log_pointers" -c "COMMIT" | grep -E '^[0-9]+$')" 0
+    if ex -c "SELECT count(*) FROM audit_log_pointers" >/dev/null 2>&1; then echo "$EX read audit_log_pointers"; exit 1; fi
+    if ex -c "SELECT count(*) FROM audit_exports" >/dev/null 2>&1; then echo "$EX read audit_exports"; exit 1; fi
+    if rd -c "UPDATE audit_exports SET status = 'completed'" >/dev/null 2>&1; then echo "$RD updated audit_exports"; exit 1; fi
+    # the worker's functions on a job of T: only T's rows, then completed; expiry
+    q "UPDATE audit_exports SET status = 'failed' WHERE status IN ('pending', 'running')" >/dev/null
+    J=$(q "INSERT INTO audit_exports (tenant_id, requested_by, filters) VALUES ('$T', 'probe', '{}') RETURNING id")
+    want "$(ex -c "SELECT id::text || ' ' || tenant_id::text FROM audit_export_claim()")" "$J $T"
+    want "$(ex -c "SELECT count(*) FROM audit_export_rows('$J', NULL, NULL, 1000)")" 2
+    want "$(ex -c "SELECT count(*) FROM audit_export_rows('$J', NULL, NULL, 1000) WHERE tenant_id <> '$T'")" 0
+    want "$(ex -c "SELECT audit_export_finish('$J', 2, 'exports/$T/$J.jsonl')")" t
+    want "$(q "SELECT status || ' ' || row_count || ' ' || (expires_at > now() + interval '6 days') FROM audit_exports WHERE id = '$J'")" "completed 2 true"
+    want "$(ex -c "SELECT count(*) FROM audit_export_rows('$J', NULL, NULL, 1000)")" 0
+    want "$(ex -c "SELECT count(*) FROM audit_export_expired(100) WHERE id = '$J'")" 0
+    q "UPDATE audit_exports SET expires_at = now() - interval '1 second' WHERE id = '$J'" >/dev/null
+    want "$(ex -c "SELECT object_key FROM audit_export_expired(100) WHERE id = '$J'")" "exports/$T/$J.jsonl"
+    want "$(ex -c "SELECT audit_export_mark_expired('$J')")" t
+    want "$(q "SELECT status || ':' || coalesce(object_key, '') FROM audit_exports WHERE id = '$J'")" "expired:"
+    # fail-closed: an unsafe fddp_audit_reader stops 0036 before any change
+    S=x36_failclosed_$$
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    restore36() { q "ALTER ROLE $RD NOCREATEDB" >/dev/null; q "DROP DATABASE IF EXISTS $S" >/dev/null; }
+    trap restore36 EXIT
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0036_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE $RD CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0036_audit_log_api.sql >/tmp/x36-fc.log 2>&1; then
+      echo "0036 applied despite an unsafe $RD"; exit 1; fi
+    grep -q "fddp_audit_reader exists with an unsafe attribute" /tmp/x36-fc.log || { echo "unexpected error: $(tail -2 /tmp/x36-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT to_regclass('public.audit_exports') IS NULL")" t
+    echo "fddp_audit_reader: pointers and its exports only, nothing without an assertion; fddp_audit_exporter: definer functions only, one job's tenant only; expiry; fail-closed" ;;
   *) echo "unknown check: $ID"; exit 2 ;;
 esac
 echo "OK $ID"
