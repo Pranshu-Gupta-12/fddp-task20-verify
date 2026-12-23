@@ -690,7 +690,7 @@ case "$ID" in
     # execute matrix: every definer function in public, by who may run it
     can() { q "SELECT coalesce(string_agg(proname, ' ' ORDER BY proname), '') FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef
                  AND proname LIKE '$2' AND has_function_privilege('$1', oid, 'EXECUTE')"; }
-    F10="alert_engine_alert_evidence alert_engine_alert_new alert_engine_alert_reminder alert_engine_audit_add alert_engine_lock_open alert_engine_outbox_add alert_engine_quarantine_add alert_engine_rules alert_engine_state_upsert alert_engine_states"
+    F10="alert_engine_alert_escalate alert_engine_alert_evidence alert_engine_alert_new alert_engine_alert_new_critical alert_engine_alert_reminder alert_engine_audit_add alert_engine_critical_settings alert_engine_lock_open alert_engine_open_alert alert_engine_outbox_add alert_engine_quarantine_add alert_engine_rules alert_engine_state_upsert alert_engine_states"
     want "$(can $E 'alert\_engine\_%')" "$F10"
     want "$(can $E 'concept\_%')" "concept_queue_claim concept_queue_finish"
     want "$(can fddp_app 'alert\_engine\_%')" "$F10"
@@ -760,7 +760,7 @@ case "$ID" in
     grep -q "fddp_alert_engine exists with an unsafe attribute" /tmp/a31-fc.log || { echo "unexpected error: $(tail -2 /tmp/a31-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT count(*) FROM pg_proc WHERE proname = 'alert_engine_rules'")" 0
     want "$(PGDATABASE=$S q "SELECT has_table_privilege('fddp_alert_engine', 'alerts', 'SELECT')")" t
-    echo "fddp_alert_engine: no table, column or sequence privilege; its ten functions (and the concept queue's two) only; tenant from the stored rule or alert; audit only its own records; open alerts only; fail-closed" ;;
+    echo "fddp_alert_engine: no table, column or sequence privilege; its functions (ten of 0032, four of 0039, and the concept queue's two) only; tenant from the stored rule or alert; audit only its own records; open alerts only; fail-closed" ;;
   db-0033-alerts-api)  # Task 33: fddp_alert_rules reads alerts and updates only status and resolved_at; fail-closed
     AR=fddp_alert_rules
     want "$(q "SELECT has_table_privilege('$AR', 'alerts', 'SELECT')")" t
@@ -998,6 +998,58 @@ case "$ID" in
     grep -q "fddp_usage_meter exists with an unsafe attribute" /tmp/u37-fc.log || { echo "unexpected error: $(tail -2 /tmp/u37-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT to_regclass('public.usage_meter_offsets') IS NULL")" t
     echo "fddp_usage: usage and tenants read-only, nothing without an assertion; fddp_usage_meter: definer functions only, a batch counts once; fail-closed" ;;
+  db-0039-escalation)  # Task 39A: the two rule settings and their CHECKs; escalate once and only an open warning; the engine's functions only; refused before 0032
+    E=fddp_alert_engine
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'a39-probe-$$', 'standard', 'us-east-1') RETURNING id")
+    M=$(q "INSERT INTO models (tenant_id, name) VALUES ('$T', 'a39') RETURNING id")
+    MV=$(q "INSERT INTO model_versions (model_id, tenant_id, version_label, feature_schema, status) VALUES ('$M', '$T', 'v1', '{\"x\":\"number\"}', 'active') RETURNING id")
+    S=a39_failclosed_$$
+    cleanup39() { q "DROP DATABASE IF EXISTS $S" >/dev/null 2>&1 || true
+      q "DELETE FROM audit_outbox WHERE tenant_id = '$T'; DELETE FROM alert_event_outbox WHERE tenant_id = '$T'; DELETE FROM alerts WHERE tenant_id = '$T'; DELETE FROM alert_rules WHERE tenant_id = '$T'; DELETE FROM model_versions WHERE tenant_id = '$T'; DELETE FROM models WHERE tenant_id = '$T'; DELETE FROM tenants WHERE id = '$T'" >/dev/null 2>&1 || true; }
+    trap cleanup39 EXIT
+    # rule <comparison> <critical_threshold> <critical_after>, threshold 0.5
+    rule() { q "INSERT INTO alert_rules (model_version_id, tenant_id, feature_name, metric_type, threshold, comparison, critical_threshold, critical_after) VALUES ('$MV', '$T', 'x', 'psi', 0.5, '$1', $2, $3) RETURNING id"; }
+    for ok39 in "gt 0.6 NULL" "gte 0.6 2" "lt 0.4 10000" "lte NULL 3" "gt NULL NULL"; do
+      # shellcheck disable=SC2086
+      rule $ok39 >/dev/null || { echo "refused: $ok39"; exit 1; }
+    done
+    for bad39 in "gt 0.5 NULL" "gt 0.4 NULL" "gte 0.4 NULL" "lt 0.6 NULL" "lte 0.5 NULL" "gt 'NaN' NULL" "gt 'Infinity' NULL" "lt '-Infinity' NULL" "gt NULL 1" "gt NULL 10001"; do
+      # shellcheck disable=SC2086
+      if rule $bad39 >/dev/null 2>&1; then echo "accepted: $bad39"; exit 1; fi
+    done
+    RU=$(rule gt 0.6 2)
+    if q "UPDATE alert_rules SET threshold = 0.7 WHERE id = '$RU'" >/dev/null 2>&1; then echo "threshold moved past critical_threshold"; exit 1; fi
+    # the engine's login: settings, a new critical alert, one escalation, never on a critical or closed alert
+    as() { PGUSER=$E PGPASSWORD="${E}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    refused() { if as -c "$1" >/dev/null 2>&1; then echo "$E was allowed: $1"; exit 1; fi; }
+    want "$(as -c "SELECT alert_rule_id || ' ' || critical_threshold || ' ' || critical_after FROM alert_engine_critical_settings(ARRAY['$RU']::uuid[])")" "$RU 0.6 2"
+    AL=$(as -c "SELECT alert_engine_alert_new('$RU', now(), now(), 0.55, now())")
+    q "UPDATE alerts SET status = 'acknowledged' WHERE id = '$AL'" >/dev/null
+    want "$(as -c "SELECT id || ' ' || status || ' ' || severity FROM alert_engine_open_alert('$RU')")" "$AL acknowledged warning"
+    as -c "SELECT alert_engine_alert_escalate('$AL', now(), now(), 0.7, now() + interval '1 hour', false)" >/dev/null
+    want "$(q "SELECT severity || ' ' || status || ' ' || breach_count || ' ' || (suppressed_until > now()) FROM alerts WHERE id = '$AL'")" "critical escalated 2 true"
+    refused "SELECT alert_engine_alert_escalate('$AL', now(), now(), 0.7, now(), false)"
+    as -c "SELECT alert_engine_outbox_add(gen_random_uuid(), '$AL', 'escalated', '\\x0a')" >/dev/null
+    refused "SELECT alert_engine_outbox_add(gen_random_uuid(), '$AL', 'other', '\\x0a')"
+    PL="convert_to('{\"before\":{},\"after\":{}}', 'UTF8')"
+    as -c "SELECT alert_engine_audit_add(gen_random_uuid(), '$T', 'alert.escalated', '$AL', 's', $PL, encode(sha256($PL), 'hex'), '')" >/dev/null
+    q "UPDATE alerts SET status = 'resolved', severity = 'warning', resolved_at = now() WHERE id = '$AL'" >/dev/null
+    refused "SELECT alert_engine_alert_escalate('$AL', now(), now(), 0.7, now(), false)"
+    AL2=$(as -c "SELECT alert_engine_alert_new_critical('$RU', now(), now(), 0.7, now())")
+    want "$(q "SELECT severity || ' ' || status FROM alerts WHERE id = '$AL2'")" "critical new"
+    # nobody else runs the new functions
+    want "$(q "SELECT count(*) FROM pg_proc p, pg_roles r WHERE p.proname IN ('alert_engine_critical_settings','alert_engine_open_alert','alert_engine_alert_new_critical','alert_engine_alert_escalate') AND r.rolname LIKE 'fddp\\_%' AND NOT r.rolsuper AND r.rolname NOT IN ('$E', 'fddp_app') AND has_function_privilege(r.rolname, p.oid, 'EXECUTE')")" 0
+    # fail-closed: without 0032 nothing is applied
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0032_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0039_alert_escalation.sql >/tmp/a39-fc.log 2>&1; then
+      echo "0039 applied without 0032"; exit 1; fi
+    grep -q "apply 0032 first" /tmp/a39-fc.log || { echo "unexpected error: $(tail -2 /tmp/a39-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT count(*) FROM information_schema.columns WHERE table_name = 'alert_rules' AND column_name LIKE 'critical%'")" 0
+    echo "alert_rules: critical settings beyond the threshold only; fddp_alert_engine escalates an open warning once, nothing else; no other login; refused before 0032" ;;
   db-0038-batch-upload)  # Task 38: fddp_ingestion registers files and reads its tenant's jobs; fddp_batch_upload has definer functions only; attempts fence each other; fail-closed
     AP=fddp_ingestion; WK=fddp_batch_upload
     want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$WK'")" t

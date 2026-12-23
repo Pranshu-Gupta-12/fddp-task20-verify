@@ -1,12 +1,12 @@
 # fddp-quick-test: a QUICK CHECK, NOT AN ACCEPTANCE RUN.
 #
-# Runs one harness step (batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e or accounts-e2e) with only the setup it
+# Runs one harness step (escalation-e2e, batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e or accounts-e2e) with only the setup it
 # needs, against the same checkpoint as the full workflow, so a fix to that
 # step can be tried in minutes instead of a full run. It reuses
 # tasks0-18/run-acceptance.sh unchanged except for its ONLY_STEPS filter (unset
 # in the full run, where every step runs as before). No `verify` job, no other
 # suite, no checklist evaluation: its result never counts as acceptance. The
-# task (Task 34: accounts-e2e; Task 35: apikeys-e2e; Task 36: auditlog-e2e; Task 37: usage-e2e; Task 38: batch-upload-e2e) still needs one full
+# task (Task 34: accounts-e2e; Task 35: apikeys-e2e; Task 36: auditlog-e2e; Task 37: usage-e2e; Task 38: batch-upload-e2e; Task 39A: escalation-e2e) still needs one full
 # fddp-task20-real-infra run with include_ae79 ticked and 0 FAIL.
 name: fddp-quick-test
 on:
@@ -15,8 +15,8 @@ on:
       step:
         description: "Harness step to try"
         type: choice
-        options: [batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e, accounts-e2e]
-        default: batch-upload-e2e  # the newest task's step
+        options: [escalation-e2e, batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e, accounts-e2e]
+        default: escalation-e2e  # the newest task's step
 permissions:
   contents: read
 jobs:

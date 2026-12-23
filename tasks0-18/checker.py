@@ -113,7 +113,8 @@ NEEDS_STACK = {s: 'dev-stack-healthy' for s in (
     'db-0035-api-keys', 'apikeys-e2e',
     'db-0036-audit-log', 'auditlog-e2e',
     'db-0037-usage', 'usage-e2e',
-    'db-0038-batch-upload', 'batch-upload-e2e')}
+    'db-0038-batch-upload', 'batch-upload-e2e',
+    'db-0039-escalation', 'escalation-e2e')}
 
 
 def pick(names, pattern):
@@ -187,7 +188,7 @@ rows, order = [], {'FAIL': 0, 'NOT RUN': 1, 'PASS': 2}
 for path in sorted(glob.glob(os.path.join(cdir, 'Task_*.md'))):
     task = os.path.basename(path)[:-3]
     for line in open(path, encoding='utf-8'):
-        if not re.match(r'^\| (T\d\d-\d\d|AC-\d\d|AUD-\d\d|SP-\d\d) ', line):
+        if not re.match(r'^\| (T\d\d[A-Z]?-\d\d|AC-\d\d|AUD-\d\d|SP-\d\d) ', line):
             continue
         cells = [c.strip() for c in re.split(r'(?<!\\)\|', line)[1:-1]]
         rid, req, chk = cells[0], cells[1], cells[2]

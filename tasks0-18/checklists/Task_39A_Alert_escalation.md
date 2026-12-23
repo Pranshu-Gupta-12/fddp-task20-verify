@@ -1,0 +1,19 @@
+# Task 39A — Alert escalation
+
+Source: `Downloads\FDDP_Next\DRIFT_GAPS_SCOPE.md` (owner decisions G1 "Split into three" and G2 "Customer sets it", 2026-12-23; E1–E9 from the EDD and earlier decisions) and ADR-0029. An alert rule may have a critical value and a number of breaches in a row; the alert engine then turns its alert critical once, with one notification. Accuracy e-mails name the label and the day.
+
+| ID | Requirement | Check | Needs | Source |
+|---|---|---|---|---|
+| T39A-01 | ADR-0029 records the decisions, the migration and the deployment order | `cmd:test -f docs/architecture/ADR-0029-alert-escalation.md && grep -q 'ADR-0029' docs/architecture/README.md`; `review` | — | E8 |
+| T39A-02 | Migration `0039` applies on the real database and a re-run changes nothing | `job:db-migrate-all`; `job:db-migrate-rerun` | PG DK | E7 |
+| T39A-03 | `0039`: a critical value must lie beyond the threshold; the engine's login escalates only an open warning, once; no other service login may run the functions; it is refused before `0032`; the older grant checks still hold | `job:db-0039-escalation`; `job:db-0032-alert-engine-login`; `job:db-0024-grant-matrix` | PG DK | E1, E4, E7 |
+| T39A-04 | The API: both settings created, read, changed and cleared; a pair that does not fit is refused, also when only the threshold or comparison changes; the change is audited | `go:apps/alert-rule-service:TestR39A_*`; `go:packages/audit:TestAlertActions_*` | — | E1 |
+| T39A-05 | The API on the real database: stored, refused and cleared | `go:apps/alert-rule-service:TestIntegration_ConceptRules` | PG DK | E1 |
+| T39A-06 | The decision: critical by value in each direction or by breaches in a row; once, one way, acknowledged or not; a prediction day counts once | `go:workers/alert-engine:TestR39A_*` | — | E2–E5 |
+| T39A-07 | On the real database: escalation by value and by count, after an acknowledge, a new alert critical from the start, prediction days; one notification intent and one audit record each; a crash at any point commits nothing and the retry escalates exactly once | `go:workers/alert-engine:TestIntegration_R39A_*` | PG DK | E2–E5, E8 |
+| T39A-08 | Accuracy e-mails say "Label" and "Day"; the data-drift e-mail is unchanged | `go:workers/notification-dispatch-worker:TestR39A_EmailWording` | — | E6 |
+| T39A-09 | The contract documents the two settings; the committed dashboard client is identical to a fresh generation; the dashboard shows an escalated critical alert | `job:schema-contracts`; `ts:apps/web-dashboard:src/test/generated-sync.test.ts::*`; `ts:apps/web-dashboard:src/components/AlertsView.test.tsx::*` | — | E8 |
+| T39A-10 | End to end on the real stack: rules through the gateway; warnings, then critical by value and by days in a row (one alert acknowledged); the engine killed and its crash windows replayed: one webhook per escalation; a rule without settings stays a warning; no password or secret in any log | `job:escalation-e2e` | PG KF RD DK | E1–E5, E8, E9 |
+| T39A-11 | Every existing suite still passes; the pinned kits and Task 20 run unchanged; the READMEs describe Task 39A | `job:go-all-modules`; `job:go-hygiene`; `job:python-projects`; `job:gateway-e2e`; `job:notify-e2e`; `job:concept-alert-e2e`; `job:alerts-e2e`; `job:batch-upload-e2e`; `job:tier-r-SP-38`; `cmd:grep -q 'Task 39A' workers/alert-engine/README.md && grep -q 'critical_after' apps/alert-rule-service/README.md && grep -q '0039' packages/db-schema/README.md && grep -q 'Task 39A' README.md` | PG TS KF S3 RD DK | E8, E9 |
+| T39A-12 | The owner reviews migration `0039` for deployment (approval only; the migration, then the alert engine and dispatch worker, then the alert-rule service) | `review` | — | E7 |
+| T39A-13 | The owner approves Task 39A completion | `review` | — | E9 |
