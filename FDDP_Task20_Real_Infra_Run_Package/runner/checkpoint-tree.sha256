@@ -66,7 +66,7 @@ aa66d3f08bcdc3ef0d81517f247e9a4654928234a2223defb0de220d1c772c3e  ./feature-drif
 d26eec2003faeada9a5d56439446e10c9ea0c701a6e4a392a240b61f055b5989  ./feature-drift-platform/apps/api-gateway/session_test.go
 272c319fe3adcda985580a4e7fe0e1815f6bd9f9151ff3aa34bd6db072bcc0ed  ./feature-drift-platform/apps/api-gateway/usage_e2e_test.go
 e70b73cfcc50b9ca111ddb312458eb259cafa6efb698a2db89af344d80bd0165  ./feature-drift-platform/apps/audit-service/README.md
-558fc9d317bcce027c2e5514ad2e36e738cfc0b51c4b6340bb38ef1f7bdc232c  ./feature-drift-platform/apps/audit-service/api.go
+0200edcf21ba632992bfe9eeb326c1a51bde6fe4ff8666e3d4f1ea818687a094  ./feature-drift-platform/apps/audit-service/api.go
 f9e75afb5a8c599ce76709ba8e69e94ceb0e5966f7953731c100464343427045  ./feature-drift-platform/apps/audit-service/api_pgx.go
 587373d075c6b7b701f0e6e02bbb95f454c2476ae323d53e331acf5be8217f0c  ./feature-drift-platform/apps/audit-service/config.go
 0e89132e54e0b1ce8099df97f422c7818d126112ce5cdc2ab570019fc63ce3df  ./feature-drift-platform/apps/audit-service/config_test.go
@@ -83,6 +83,7 @@ ea216a99076917941b4f0c27a7fa8c125684e587c4d2ff9374a4f848f14675c8  ./feature-drif
 6c2b1dca22b7e6d72bfb15ca9dfa473791e5bbafbb28f4c3fb8a149b7addfb06  ./feature-drift-platform/apps/audit-service/main.go
 ec6db2ec92c6d2f41df77e6cb8de79920923d92dafa706b3d86d8d17c7781fb0  ./feature-drift-platform/apps/audit-service/object_store.go
 9b76a2c8abde3b491187c5ab017a260284920a10abe88451f3fd230650c356a4  ./feature-drift-platform/apps/audit-service/r36_api_test.go
+90630d8d9b824e7a86131e81ba0314f1050495f4c0edc2b177d6221dae333a53  ./feature-drift-platform/apps/audit-service/r36_export_end_test.go
 83aaf22d9924b45028af427c289a9f8f8b3d0c3060b1ddfa5a74b6dfcd607580  ./feature-drift-platform/apps/audit-service/relay.go
 90d4529805f17bb56f96414584dd9ec1478772c6a514e0a3f1a48cc824396cd7  ./feature-drift-platform/apps/audit-service/relay_test.go
 e32c6bc2f2821c3bc26f44fb7b2fae18e4e7b46f74cd0246cda840f8693034e8  ./feature-drift-platform/apps/audit-service/sink.go
