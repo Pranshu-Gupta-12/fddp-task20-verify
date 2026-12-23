@@ -18,6 +18,7 @@ on:
         default: true
 permissions:
   contents: read
+  actions: read  # tasks-0-18 waits for the verify job (read-only)
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -55,11 +56,10 @@ jobs:
 
   # Tasks 0-18 acceptance (owner decision 2026-12-08): every checklist row in
   # tasks0-18/checklists, against the same checkpoint and the repo's own dev
-  # stack. Runs after `verify` (even if it failed) so it can read the audit-kit
-  # results (AE-79) for AUD-xx rows when include_ae79 was set.
+  # stack. Runs at the same time as `verify`, on its own machine; only the
+  # evaluation at the end needs verify's results (AE-79 for the AUD-xx rows,
+  # Run B for Tier R), so it waits for that job first, whether it passed or not.
   tasks-0-18:
-    needs: verify
-    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -95,6 +95,11 @@ jobs:
           protoc --version; "$(go env GOPATH)/bin/protoc-gen-go" --version; psql --version
       - name: Run every step (dev stack, databases, suites, workflows)
         run: bash tasks0-18/run-acceptance.sh "$REPO" "$OUT"
+      - name: Wait for the verify job (its results are read next)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tasks0-18/wait-for-job.sh verify 3600
       - name: Fetch audit-kit results (AE-79) from the verify job
         if: always()
         continue-on-error: true
