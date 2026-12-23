@@ -123,7 +123,7 @@ case "$ID" in
       want "$(q "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname='$r'")" 0
       want "$(q "SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname='$r'")" 0
     done ;;
-  db-0024-grant-matrix)  # Task 22: exactly the grants ADR-0012 lists, nothing more (Task 30, 0031: fddp_dispatch and fddp_stream have none; Task 31, 0032: nor fddp_alert_engine; Task 33, 0033: fddp_alert_rules reads alerts)
+  db-0024-grant-matrix)  # Task 22: exactly the grants ADR-0012 lists, nothing more (Task 30, 0031: fddp_dispatch and fddp_stream have none; Task 31, 0032: nor fddp_alert_engine; Task 33, 0033: fddp_alert_rules reads alerts; Task 38, 0038: fddp_ingestion reads batch_upload_jobs)
     got=$(q "SELECT string_agg(x, ' ' ORDER BY x) FROM (
       SELECT r||':'||c.relname||':'||p AS x FROM unnest(string_to_array('$ROLES24', ' ')) r, pg_class c,
              unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
@@ -132,7 +132,7 @@ case "$ID" in
       fddp_registry:tenants:SELECT fddp_registry:models:SELECT fddp_registry:models:INSERT fddp_registry:model_versions:SELECT \
       fddp_registry:model_versions:INSERT fddp_registry:model_versions:UPDATE fddp_registry:audit_outbox:INSERT \
       fddp_registry:baselines:SELECT fddp_registry:reprocess_jobs:SELECT fddp_registry:reprocess_jobs:INSERT \
-      fddp_ingestion:tenants:SELECT fddp_ingestion:model_versions:SELECT \
+      fddp_ingestion:tenants:SELECT fddp_ingestion:model_versions:SELECT fddp_ingestion:batch_upload_jobs:SELECT \
       fddp_baseline:tenants:SELECT fddp_baseline:baselines:SELECT fddp_baseline:baselines:INSERT fddp_baseline:model_versions:SELECT fddp_baseline:audit_outbox:INSERT \
       fddp_query:tenants:SELECT fddp_query:model_versions:SELECT \
       fddp_alert_rules:tenants:SELECT fddp_alert_rules:alert_rules:SELECT fddp_alert_rules:alert_rules:INSERT fddp_alert_rules:alert_rules:UPDATE \
@@ -998,6 +998,50 @@ case "$ID" in
     grep -q "fddp_usage_meter exists with an unsafe attribute" /tmp/u37-fc.log || { echo "unexpected error: $(tail -2 /tmp/u37-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT to_regclass('public.usage_meter_offsets') IS NULL")" t
     echo "fddp_usage: usage and tenants read-only, nothing without an assertion; fddp_usage_meter: definer functions only, a batch counts once; fail-closed" ;;
+  db-0038-batch-upload)  # Task 38: fddp_ingestion registers files and reads its tenant's jobs; fddp_batch_upload has definer functions only; attempts fence each other; fail-closed
+    AP=fddp_ingestion; WK=fddp_batch_upload
+    want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$WK'")" t
+    want "$(q "SELECT count(*) FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND (has_table_privilege('$WK', c.oid, 'SELECT, INSERT, UPDATE, DELETE') OR has_any_column_privilege('$WK', c.oid, 'SELECT, INSERT, UPDATE'))")" 0
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('$WK', oid, 'EXECUTE') AND proname LIKE 'batch\\_upload\\_%'")" "batch_upload_claim batch_upload_finish batch_upload_record batch_upload_release"
+    want "$(q "SELECT count(*) FROM pg_proc WHERE proname LIKE 'batch\\_upload\\_%' AND (has_function_privilege('$AP', oid, 'EXECUTE') OR has_function_privilege('public', oid, 'EXECUTE'))")" 0
+    want "$(q "SELECT string_agg(attname, ' ' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'batch_upload_jobs'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('$AP', 'batch_upload_jobs', attname, 'INSERT')")" "etag model_id model_version_id object_key size_bytes tenant_id"
+    want "$(q "SELECT relrowsecurity FROM pg_class WHERE oid = 'batch_upload_jobs'::regclass")" t
+    want "$(q "SELECT string_agg(polname || ':' || polpermissive, ' ' ORDER BY polname) FROM pg_policy WHERE polrelid = 'batch_upload_jobs'::regclass")" "tenant_assertion:false tenant_isolation:true"
+    # probes: a job's life, a takeover, and what each login may not do (everything of the probe is removed again)
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'b38-probe-$$', 'standard', 'us-east-1') RETURNING id")
+    q "UPDATE batch_upload_jobs SET status = 'failed', error_code = 'test_cleanup', finished_at = now() WHERE status IN ('pending', 'running')" >/dev/null
+    M=$(q "INSERT INTO models (tenant_id, name) VALUES ('$T', 'b38') RETURNING id")
+    MV=$(q "INSERT INTO model_versions (model_id, tenant_id, version_label, feature_schema, status) VALUES ('$M', '$T', 'v1', '{\"x\":\"number\"}', 'active') RETURNING id")
+    J=$(q "INSERT INTO batch_upload_jobs (tenant_id, model_id, model_version_id, object_key, etag, size_bytes) VALUES ('$T', '$M', '$MV', 'uploads/b38-$$', 'e', 1) RETURNING id")
+    wk() { PGUSER=$WK PGPASSWORD="${WK}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA -c "$1"; }
+    want "$(wk "SELECT id || ' ' || tenant_id || ' ' || attempt || ' ' || rows_done || ' ' || version_status FROM batch_upload_claim(60)")" "$J $T 1 0 active"
+    want "$(wk "SELECT count(*) FROM batch_upload_claim(60)")" 0
+    want "$(wk "SELECT batch_upload_record('$J', 1, 0, 3, 2, 1, '[{\"row\":3,\"field\":\"features.x\",\"message\":\"m\"}]')")" t
+    want "$(wk "SELECT batch_upload_record('$J', 1, 0, 3, 2, 1, '[]')")" f
+    want "$(wk "SELECT batch_upload_record('$J', 2, 3, 4, 1, 0, '[]')")" f
+    want "$(wk "SELECT batch_upload_finish('$J', 1, NULL, '[]')")" t
+    want "$(q "SELECT status || ' ' || rows_done || ' ' || rows_accepted || ' ' || rows_rejected || ' ' || jsonb_array_length(errors) FROM batch_upload_jobs WHERE id = '$J'")" "completed 3 2 1 1"
+    if wk "SELECT count(*) FROM batch_upload_jobs" >/dev/null 2>&1; then echo "$WK read batch_upload_jobs"; exit 1; fi
+    ap() { PGUSER=$AP PGPASSWORD="${AP}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    want "$(ap -c "BEGIN" -c "SET LOCAL app.tenant_id = '$T'" -c "SELECT count(*) FROM batch_upload_jobs" -c "COMMIT" | grep -E '^[0-9]+$')" 0
+    if ap -c "BEGIN" -c "SET LOCAL app.tenant_id = '$T'" -c "INSERT INTO batch_upload_jobs (tenant_id, model_id, model_version_id, object_key, etag, size_bytes) VALUES ('$T', '$M', '$MV', 'uploads/b38b-$$', 'e', 1)" -c "COMMIT" >/dev/null 2>&1; then
+      echo "$AP registered a file without the gateway's assertion"; exit 1; fi
+    q "DELETE FROM batch_upload_jobs WHERE tenant_id = '$T'" >/dev/null
+    # fail-closed: an unsafe fddp_batch_upload stops 0038 before any change
+    S=b38_failclosed_$$
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    restore38() { q "ALTER ROLE $WK NOCREATEDB" >/dev/null; q "DROP DATABASE IF EXISTS $S" >/dev/null; }
+    trap restore38 EXIT
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0038_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE $WK CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0038_batch_upload.sql >/tmp/b38-fc.log 2>&1; then
+      echo "0038 applied despite an unsafe $WK"; exit 1; fi
+    grep -q "fddp_batch_upload exists with an unsafe attribute" /tmp/b38-fc.log || { echo "unexpected error: $(tail -2 /tmp/b38-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT to_regclass('public.batch_upload_jobs') IS NULL")" t
+    echo "fddp_ingestion: registers files, reads its tenant's jobs, nothing without an assertion; fddp_batch_upload: definer functions only, attempts fence each other; fail-closed" ;;
   *) echo "unknown check: $ID"; exit 2 ;;
 esac
 echo "OK $ID"

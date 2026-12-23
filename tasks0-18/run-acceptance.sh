@@ -67,7 +67,9 @@ module_env() {  # per-module overrides, as in 06_regression
     # (legacy login, unchanged) and get the service login as POSTGRES_SERVICE_*;
     # suites that seed as the owner simply run as the service login.
     apps/model-registry-service) export POSTGRES_SERVICE_USER=fddp_registry POSTGRES_SERVICE_PASSWORD=fddp_registry_local_only ;;
-    apps/ingestion-service) export POSTGRES_SERVICE_USER=fddp_ingestion POSTGRES_SERVICE_PASSWORD=fddp_ingestion_local_only ;;
+    # Task 38 (0038): plus the batch worker's own login.
+    apps/ingestion-service) export POSTGRES_SERVICE_USER=fddp_ingestion POSTGRES_SERVICE_PASSWORD=fddp_ingestion_local_only \
+      TEST_BATCH_POSTGRES_USER=fddp_batch_upload TEST_BATCH_POSTGRES_PASSWORD=fddp_batch_upload_local_only ;;
     apps/baseline-service) export POSTGRES_SERVICE_USER=fddp_baseline POSTGRES_SERVICE_PASSWORD=fddp_baseline_local_only ;;
     apps/alert-rule-service) export POSTGRES_SERVICE_USER=fddp_alert_rules POSTGRES_SERVICE_PASSWORD=fddp_alert_rules_local_only ;;
     # Task 34 (0034): the RBAC service's own login.
@@ -143,8 +145,8 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
   # Task 26 (migration 0027 / timeseries 0006): the batch worker's two logins.
   # Task 28 (migration 0029 / timeseries 0008): the backfill pool's two logins.
   # Task 30 (migration 0031): notify-e2e runs the notification relay as its own login.
-  # Task 34 (migration 0034): the RBAC service's login. Task 36 (0036): the audit API and export worker. Task 37 (0037): the usage API and meter.
-  for r in fddp_notification_relay fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway fddp_notification_router fddp_batch fddp_backfill fddp_rbac fddp_audit_reader fddp_audit_exporter fddp_usage fddp_usage_meter; do
+  # Task 34 (migration 0034): the RBAC service's login. Task 36 (0036): the audit API and export worker. Task 37 (0037): the usage API and meter. Task 38 (0038): the batch-upload worker.
+  for r in fddp_notification_relay fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway fddp_notification_router fddp_batch fddp_backfill fddp_rbac fddp_audit_reader fddp_audit_exporter fddp_usage fddp_usage_meter fddp_batch_upload; do
     PG -d fddp -c "ALTER ROLE $r PASSWORD '${r}_local_only'" || return 1
   done &&
   PGPASSWORD=fddp_dev_local_only psql -X -q -h localhost -p 5433 -U fddp_dev -d fddp_metrics \
@@ -153,7 +155,7 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
 }
 step harness-roles role_passwords
 # Task 22 checks that need the role passwords (and, for ts-0004, the TSDB migrations).
-for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch db-0028-performance-spec ts-0007-concept db-0029-backfill ts-0008-reprocess db-0030-concept-queue db-0031-worker-logins db-0032-alert-engine-login db-0033-alerts-api db-0034-users db-0035-api-keys db-0036-audit-log db-0037-usage; do
+for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch db-0028-performance-spec ts-0007-concept db-0029-backfill ts-0008-reprocess db-0030-concept-queue db-0031-worker-logins db-0032-alert-engine-login db-0033-alerts-api db-0034-users db-0035-api-keys db-0036-audit-log db-0037-usage db-0038-batch-upload; do
   step "$c" bash "$H/db-checks.sh" "$c" "$R"
 done
 # Task 25 (migrations 0026, timeseries/0005, ADR-0015): one assertion key per run, loaded into both
@@ -311,6 +313,9 @@ step auditlog-e2e bash "$H/auditlog-e2e.sh" "$R" "$W/auditlog" "$W/venv/bin/pyth
 
 # ---- 7n. Task 37: usage end to end (gateway → ingestion → Kafka → meter, killed and restarted; archive → storage) ----
 step usage-e2e bash "$H/usage-e2e.sh" "$R" "$W/usage" "$W/venv/bin/python" "$O/go/apps/api-gateway.json" "$O/logs/usage-e2e-envoy.log"
+
+# ---- 7o. Task 38: batch upload end to end (gateway → MinIO → worker, killed and restarted → Kafka → archive, usage) ----
+step batch-upload-e2e bash "$H/batch-upload-e2e.sh" "$R" "$W/batch-upload" "$W/venv/bin/python" "$O/go/apps/api-gateway.json" "$O/logs/batch-upload-e2e-envoy.log"
 
 # ---- 8. dev stack down (Task 3), last ----
 stack_down() {
