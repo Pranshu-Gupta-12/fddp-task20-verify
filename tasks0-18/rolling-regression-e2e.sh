@@ -57,7 +57,7 @@ BATCHENV=("${S3ENV[@]}" TEMPORAL_ADDRESS=127.0.0.1:$TEMPORAL_PORT BATCH_TASK_QUE
           POSTGRES_USER=fddp_batch POSTGRES_PASSWORD=fddp_batch_local_only POSTGRES_SSLMODE=disable
           TIMESCALE_USER=fddp_metrics_batch TIMESCALE_PASSWORD=fddp_metrics_batch_local_only TIMESCALE_SSLMODE=disable)
 STATSENV=("${S3ENV[@]}" POSTGRES_USER=fddp_baseline_stats POSTGRES_PASSWORD=fddp_baseline_stats_local_only
-          POSTGRES_SSLMODE=disable STATS_POLL_INTERVAL=1 STATS_BATCH_SIZE=100)
+          POSTGRES_SSLMODE=disable STATS_POLL_INTERVAL=1s STATS_BATCH_SIZE=100)
 start_stats() { env "${STATSENV[@]}" "$PY" -m baseline_stats_worker >> logs/stats-worker.log 2>&1 & STATS_PID=$!; PIDS+=("$STATS_PID"); }
 
 # ---- helpers ----
