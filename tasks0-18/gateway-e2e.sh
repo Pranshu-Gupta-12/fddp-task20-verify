@@ -63,7 +63,10 @@ for m in "${!PORT[@]}"; do
   extra=()
   case "$m" in
     query-service) extra=(OIDC_CLIENT_ID=fddp-gw-e2e-query TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_DB=fddp_metrics
-                          TIMESCALE_USER=fddp_metrics_reader TIMESCALE_PASSWORD=fddp_metrics_reader_local_only) ;;
+                          TIMESCALE_USER=fddp_metrics_reader TIMESCALE_PASSWORD=fddp_metrics_reader_local_only
+                          # Task 39C: the export operations (no export worker here).
+                          DRIFT_EXPORT_ENABLED=true S3_ENDPOINT=http://localhost:9000 S3_ACCESS_KEY_ID=fddp_dev
+                          S3_SECRET_ACCESS_KEY=fddp_dev_local_only S3_REGION=us-east-1) ;;
     notification-service) extra=(NOTIFICATION_API_ENABLED=true NOTIFICATION_ROUTER_ENABLED=false NOTIFICATION_RELAY_ENABLED=false
                                  NOTIFICATION_SECRET_KEYS="$KEYRING" NOTIFICATION_SECRET_ACTIVE_KEY_ID=h23 FDDP_ENVIRONMENT=test
                                  SMTP_HOST=localhost SMTP_PORT=2525 SMTP_FROM=alerts@example.test SMTP_MESSAGE_ID_DOMAIN=example.test

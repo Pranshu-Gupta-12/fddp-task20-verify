@@ -123,7 +123,7 @@ case "$ID" in
       want "$(q "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname='$r'")" 0
       want "$(q "SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname='$r'")" 0
     done ;;
-  db-0024-grant-matrix)  # Task 22: exactly the grants ADR-0012 lists, nothing more (Task 30, 0031: fddp_dispatch and fddp_stream have none; Task 31, 0032: nor fddp_alert_engine; Task 33, 0033: fddp_alert_rules reads alerts; Task 38, 0038: fddp_ingestion reads batch_upload_jobs)
+  db-0024-grant-matrix)  # Task 22: exactly the grants ADR-0012 lists, nothing more (Task 30, 0031: fddp_dispatch and fddp_stream have none; Task 31, 0032: nor fddp_alert_engine; Task 33, 0033: fddp_alert_rules reads alerts; Task 38, 0038: fddp_ingestion reads batch_upload_jobs; Task 39C, 0041: fddp_query reads drift_exports and writes audit_outbox)
     got=$(q "SELECT string_agg(x, ' ' ORDER BY x) FROM (
       SELECT r||':'||c.relname||':'||p AS x FROM unnest(string_to_array('$ROLES24', ' ')) r, pg_class c,
              unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
@@ -134,7 +134,7 @@ case "$ID" in
       fddp_registry:baselines:SELECT fddp_registry:reprocess_jobs:SELECT fddp_registry:reprocess_jobs:INSERT \
       fddp_ingestion:tenants:SELECT fddp_ingestion:model_versions:SELECT fddp_ingestion:batch_upload_jobs:SELECT \
       fddp_baseline:tenants:SELECT fddp_baseline:baselines:SELECT fddp_baseline:baselines:INSERT fddp_baseline:model_versions:SELECT fddp_baseline:audit_outbox:INSERT \
-      fddp_query:tenants:SELECT fddp_query:model_versions:SELECT \
+      fddp_query:tenants:SELECT fddp_query:model_versions:SELECT fddp_query:drift_exports:SELECT fddp_query:audit_outbox:INSERT \
       fddp_alert_rules:tenants:SELECT fddp_alert_rules:alert_rules:SELECT fddp_alert_rules:alert_rules:INSERT fddp_alert_rules:alert_rules:UPDATE \
       fddp_alert_rules:alert_rules:DELETE fddp_alert_rules:model_versions:SELECT fddp_alert_rules:audit_outbox:INSERT \
       fddp_alert_rules:alerts:SELECT \
@@ -998,6 +998,86 @@ case "$ID" in
     grep -q "fddp_usage_meter exists with an unsafe attribute" /tmp/u37-fc.log || { echo "unexpected error: $(tail -2 /tmp/u37-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT to_regclass('public.usage_meter_offsets') IS NULL")" t
     echo "fddp_usage: usage and tenants read-only, nothing without an assertion; fddp_usage_meter: definer functions only, a batch counts once; fail-closed" ;;
+  db-0041-drift-exports)  # Task 39C: fddp_query creates and reads its exports only; fddp_drift_exporter has definer functions only; attempts fence; expiry; fail-closed
+    EX=fddp_drift_exporter
+    want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$EX'")" t
+    want "$(q "SELECT count(*) FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_any_column_privilege('$EX', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')")" 0
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND proname LIKE 'drift\\_export\\_%' AND has_function_privilege('$EX', oid, 'EXECUTE')")" "drift_export_claim drift_export_expired drift_export_fail drift_export_finish drift_export_mark_expired"
+    want "$(q "SELECT count(*) FROM pg_proc WHERE proname LIKE 'drift\\_export\\_%' AND (has_function_privilege('fddp_query', oid, 'EXECUTE') OR has_function_privilege('public', oid, 'EXECUTE'))")" 0
+    want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'drift_exports'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_query', 'drift_exports', attname, 'INSERT')")" "feature_names,from_day,metric_types,model_version_id,requested_by,resolution,tenant_id,to_day"
+    want "$(q "SELECT has_any_column_privilege('fddp_query', 'drift_exports', 'UPDATE') OR has_table_privilege('fddp_query', 'drift_exports', 'DELETE')")" f
+    want "$(q "SELECT relrowsecurity FROM pg_class WHERE oid = 'drift_exports'::regclass")" t
+    want "$(q "SELECT count(*) FROM pg_policy WHERE polrelid = 'drift_exports'::regclass AND polname = 'tenant_assertion' AND NOT polpermissive")" 1
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'c39-probe-$$', 'standard', 'us-east-1') RETURNING id")
+    M=$(q "INSERT INTO models (tenant_id, name) VALUES ('$T', 'c39') RETURNING id")
+    MV=$(q "INSERT INTO model_versions (model_id, tenant_id, version_label, feature_schema, status) VALUES ('$M', '$T', 'v1', '{\"x\":\"number\"}', 'active') RETURNING id")
+    S=c39_failclosed_$$
+    cleanup41() { q "ALTER ROLE $EX NOCREATEDB" >/dev/null 2>&1 || true; q "DROP DATABASE IF EXISTS $S" >/dev/null 2>&1 || true
+      q "DELETE FROM drift_exports WHERE tenant_id = '$T'; DELETE FROM model_versions WHERE tenant_id = '$T'; DELETE FROM models WHERE tenant_id = '$T'; DELETE FROM tenants WHERE id = '$T'" >/dev/null 2>&1 || true; }
+    trap cleanup41 EXIT
+    job() { q "INSERT INTO drift_exports (tenant_id, model_version_id, requested_by, resolution, from_day, to_day) VALUES ('$T', '$MV', 'probe', '$1', $2) RETURNING id"; }
+    for bad41 in "5m|current_date, current_date" "1d|current_date, current_date - 1" "1d|current_date - 366, current_date"; do
+      if job "${bad41%%|*}" "${bad41#*|}" >/dev/null 2>&1; then echo "accepted: $bad41"; exit 1; fi
+    done
+    ex() { PGUSER=$EX PGPASSWORD="${EX}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA -c "$1"; }
+    if ex "SELECT count(*) FROM drift_exports" >/dev/null 2>&1; then echo "$EX read drift_exports"; exit 1; fi
+    q "UPDATE drift_exports SET status = 'failed', error_code = 'probe', finished_at = now() WHERE status IN ('pending', 'running')" >/dev/null
+    J=$(job 1d "current_date - 365, current_date")
+    want "$(PGUSER=fddp_query PGPASSWORD=fddp_query_local_only psql -X -q -v ON_ERROR_STOP=1 -tA -c "BEGIN" -c "SET LOCAL app.tenant_id = '$T'" -c "SELECT count(*) FROM drift_exports" -c "COMMIT" | grep -E '^[0-9]+$')" 0
+    q "UPDATE tenants SET status = 'suspended' WHERE id = '$T'" >/dev/null
+    want "$(ex "SELECT count(*) FROM drift_export_claim(600)")" 0
+    q "UPDATE tenants SET status = 'active' WHERE id = '$T'" >/dev/null
+    want "$(ex "SELECT id::text || ' ' || tenant_id::text || ' ' || model_version_id::text || ' ' || attempt FROM drift_export_claim(600)")" "$J $T $MV 1"
+    want "$(ex "SELECT count(*) FROM drift_export_claim(600)")" 0
+    q "UPDATE drift_exports SET started_at = now() - interval '11 minutes' WHERE id = '$J'" >/dev/null
+    want "$(ex "SELECT attempt FROM drift_export_claim(600)")" 2
+    want "$(ex "SELECT drift_export_finish('$J', 1, 5, 'late') OR drift_export_fail('$J', 1, 'late')")" f
+    want "$(ex "SELECT drift_export_finish('$J', 2, 5, 'drift/$T/$J-2.csv')")" t
+    want "$(q "SELECT status || ' ' || row_count || ' ' || (expires_at > now() + interval '6 days') FROM drift_exports WHERE id = '$J'")" "completed 5 true"
+    want "$(ex "SELECT drift_export_mark_expired('$J')")" f
+    q "UPDATE drift_exports SET expires_at = now() - interval '1 second' WHERE id = '$J'" >/dev/null
+    want "$(ex "SELECT object_key FROM drift_export_expired(100) WHERE id = '$J'")" "drift/$T/$J-2.csv"
+    want "$(ex "SELECT drift_export_mark_expired('$J')")" t
+    want "$(q "SELECT status || ':' || coalesce(object_key, '') FROM drift_exports WHERE id = '$J'")" "expired:"
+    J=$(job 1h "current_date, current_date")
+    q "UPDATE drift_exports SET status = 'running', attempt = 5, started_at = now() - interval '11 minutes' WHERE id = '$J'" >/dev/null
+    want "$(ex "SELECT count(*) FROM drift_export_claim(600)")" 0
+    want "$(q "SELECT status || ' ' || error_code FROM drift_exports WHERE id = '$J'")" "failed worker_lost"
+    # fail-closed: an unsafe fddp_drift_exporter stops 0041 before any change
+    q "CREATE DATABASE $S" >/dev/null
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0041_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE $EX CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0041_drift_exports.sql >/tmp/c39-fc.log 2>&1; then
+      echo "0041 applied despite an unsafe $EX"; exit 1; fi
+    grep -q "fddp_drift_exporter exists with an unsafe attribute" /tmp/c39-fc.log || { echo "unexpected error: $(tail -2 /tmp/c39-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT to_regclass('public.drift_exports') IS NULL")" t
+    echo "fddp_query: creates and reads its exports, nothing without an assertion; fddp_drift_exporter: definer functions only; a lost attempt cannot finish; expiry; fail-closed" ;;
+  ts-0010-metrics-export)  # Task 39C: fddp_metrics_exporter has one function: one tenant, one version, one resolution, in pages
+    tq() { PGPORT=5433 PGDATABASE=fddp_metrics q "$1"; }
+    EX=fddp_metrics_exporter
+    want "$(tq "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$EX'")" t
+    want "$(tq "SELECT count(*) FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_any_column_privilege('$EX', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')")" 0
+    want "$(tq "SELECT has_function_privilege('public', p.oid, 'EXECUTE') OR has_function_privilege('fddp_metrics_reader', p.oid, 'EXECUTE') OR NOT has_function_privilege('$EX', p.oid, 'EXECUTE') FROM pg_proc p WHERE proname = 'metrics_export_rows'")" f
+    T=$(tq "SELECT gen_random_uuid()"); O=$(tq "SELECT gen_random_uuid()"); V=$(tq "SELECT gen_random_uuid()")
+    cleanup10() { tq "DELETE FROM drift_metrics_rollups WHERE model_version_id = '$V'" >/dev/null; }
+    trap cleanup10 EXIT
+    D="date_trunc('day', now(), 'UTC') - interval '5 days'"
+    tq "INSERT INTO drift_metrics_rollups (tenant_id, model_version_id, feature_name, metric_type, resolution, window_start, window_end, value, sample_count)
+        SELECT t::uuid, '$V', f, 'psi', '1d', d, d + interval '1 day', 1, 1 FROM unnest(ARRAY['$T','$O']) t, unnest(ARRAY['b','B','a']) f,
+               generate_series($D - interval '1 day', $D + interval '2 days', interval '1 day') d" >/dev/null
+    inX() { PGPORT=5433 PGDATABASE=fddp_metrics PGUSER=$EX PGPASSWORD="${EX}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA -c "BEGIN" -c "SELECT set_config('app.tenant_id', '$T', true)" -c "$1" -c "COMMIT" | sed -n 2p; }
+    rowsof() { echo "metrics_export_rows('$1','$V','1d',$D,$D + interval '2 days',$2)"; }
+    want "$(inX "SELECT string_agg(feature_name, '' ORDER BY n) FROM (SELECT *, row_number() OVER () n FROM $(rowsof "$T" "NULL,NULL,NULL,NULL,NULL,100")) r")" "BabBab"
+    want "$(inX "SELECT string_agg(feature_name, '' ORDER BY n) FROM (SELECT *, row_number() OVER () n FROM $(rowsof "$T" "NULL,NULL,$D,'a','psi',2")) r")" "bB"
+    want "$(inX "SELECT count(*) FROM $(rowsof "$T" "ARRAY['a'],ARRAY['psi'],NULL,NULL,NULL,100")")" 2
+    want "$(inX "SELECT count(*) FROM $(rowsof "$T" "NULL,ARRAY['ks'],NULL,NULL,NULL,100")")" 0
+    if inX "SELECT count(*) FROM $(rowsof "$O" "NULL,NULL,NULL,NULL,NULL,100")" 2>/dev/null | grep -q .; then echo "another tenant's rows were read"; exit 1; fi
+    if inX "SELECT count(*) FROM metrics_export_rows('$T','$V','5m',$D,$D + interval '1 day',NULL,NULL,NULL,NULL,NULL,100)" 2>/dev/null | grep -q .; then echo "5m accepted"; exit 1; fi
+    if inX "SELECT count(*) FROM drift_metrics_rollups" 2>/dev/null | grep -q .; then echo "$EX read the table"; exit 1; fi
+    echo "fddp_metrics_exporter: one function, the transaction's tenant only; pages without gaps or repeats, bytewise order" ;;
   db-0040-rolling-baselines)  # Task 39B: a window's CHECKs; due forward only and never today; done/failed act on the due window only; one login per function; refused before 0031
     T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'r40-probe-$$', 'standard', 'us-east-1') RETURNING id")
     M=$(q "INSERT INTO models (tenant_id, name) VALUES ('$T', 'r40') RETURNING id")

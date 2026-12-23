@@ -61,7 +61,10 @@ module_env() {  # per-module overrides, as in 06_regression
       export TEST_POSTGRES_OWNER_DSN="postgres://fddp_dev:fddp_dev_local_only@localhost:5432/fddp_go_test?sslmode=disable"
       export TEST_POSTGRES_APP_DSN="postgres://fddp_app:fddp_app_local_only@localhost:5432/fddp_go_test?sslmode=disable" ;;
     apps/query-service) export TIMESCALE_USER=fddp_metrics_reader TIMESCALE_PASSWORD=fddp_metrics_reader_local_only
-      export POSTGRES_SERVICE_USER=fddp_query POSTGRES_SERVICE_PASSWORD=fddp_query_local_only ;;
+      export POSTGRES_SERVICE_USER=fddp_query POSTGRES_SERVICE_PASSWORD=fddp_query_local_only
+      # Task 39C (0041, timeseries/0010): the export worker's own two logins.
+      export TEST_EXPORT_POSTGRES_USER=fddp_drift_exporter TEST_EXPORT_POSTGRES_PASSWORD=fddp_drift_exporter_local_only \
+        TEST_EXPORT_TIMESCALE_USER=fddp_metrics_exporter TEST_EXPORT_TIMESCALE_PASSWORD=fddp_metrics_exporter_local_only ;;
     # Task 22 (migration 0024): the code under test logs in as the service's own
     # login. Suites that seed fixtures through the app pool keep POSTGRES_USER=fddp_app
     # (legacy login, unchanged) and get the service login as POSTGRES_SERVICE_*;
@@ -145,17 +148,18 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
   # Task 26 (migration 0027 / timeseries 0006): the batch worker's two logins.
   # Task 28 (migration 0029 / timeseries 0008): the backfill pool's two logins.
   # Task 30 (migration 0031): notify-e2e runs the notification relay as its own login.
-  # Task 34 (migration 0034): the RBAC service's login. Task 36 (0036): the audit API and export worker. Task 37 (0037): the usage API and meter. Task 38 (0038): the batch-upload worker.
-  for r in fddp_notification_relay fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway fddp_notification_router fddp_batch fddp_backfill fddp_rbac fddp_audit_reader fddp_audit_exporter fddp_usage fddp_usage_meter fddp_batch_upload; do
+  # Task 34 (migration 0034): the RBAC service's login. Task 36 (0036): the audit API and export worker. Task 37 (0037): the usage API and meter. Task 38 (0038): the batch-upload worker. Task 39C (0041, timeseries/0010): the export worker.
+  for r in fddp_notification_relay fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway fddp_notification_router fddp_batch fddp_backfill fddp_rbac fddp_audit_reader fddp_audit_exporter fddp_usage fddp_usage_meter fddp_batch_upload fddp_drift_exporter; do
     PG -d fddp -c "ALTER ROLE $r PASSWORD '${r}_local_only'" || return 1
   done &&
   PGPASSWORD=fddp_dev_local_only psql -X -q -h localhost -p 5433 -U fddp_dev -d fddp_metrics \
      -c "ALTER ROLE fddp_metrics_batch PASSWORD 'fddp_metrics_batch_local_only'" \
-     -c "ALTER ROLE fddp_metrics_backfill PASSWORD 'fddp_metrics_backfill_local_only'"
+     -c "ALTER ROLE fddp_metrics_backfill PASSWORD 'fddp_metrics_backfill_local_only'" \
+     -c "ALTER ROLE fddp_metrics_exporter PASSWORD 'fddp_metrics_exporter_local_only'"
 }
 step harness-roles role_passwords
 # Task 22 checks that need the role passwords (and, for ts-0004, the TSDB migrations).
-for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch db-0028-performance-spec ts-0007-concept db-0029-backfill ts-0008-reprocess db-0030-concept-queue db-0031-worker-logins db-0032-alert-engine-login db-0033-alerts-api db-0034-users db-0035-api-keys db-0036-audit-log db-0037-usage db-0038-batch-upload db-0039-escalation db-0040-rolling-baselines ts-0009-regression; do
+for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch db-0028-performance-spec ts-0007-concept db-0029-backfill ts-0008-reprocess db-0030-concept-queue db-0031-worker-logins db-0032-alert-engine-login db-0033-alerts-api db-0034-users db-0035-api-keys db-0036-audit-log db-0037-usage db-0038-batch-upload db-0039-escalation db-0040-rolling-baselines ts-0009-regression db-0041-drift-exports ts-0010-metrics-export; do
   step "$c" bash "$H/db-checks.sh" "$c" "$R"
 done
 # Task 25 (migrations 0026, timeseries/0005, ADR-0015): one assertion key per run, loaded into both
@@ -322,6 +326,9 @@ step escalation-e2e bash "$H/escalation-e2e.sh" "$R" "$W/escalation" "$W/venv/bi
 
 # ---- 7q. Task 39B: rolling baselines and regression metrics end to end (gateway → archive → nightly batch → stats worker, killed and restarted; labels → metrics → alerts) ----
 step rolling-regression-e2e bash "$H/rolling-regression-e2e.sh" "$R" "$W/rolling" "$W/venv/bin/python" "$O/logs/rolling-regression-e2e-envoy.log"
+
+# ---- 7r. Task 39C: drift results export end to end (gateway → job → worker, killed and restarted → MinIO → CSV) ----
+step drift-export-e2e bash "$H/drift-export-e2e.sh" "$R" "$W/driftexport" "$W/venv/bin/python" "$O/go/apps/api-gateway.json" "$O/logs/drift-export-e2e-envoy.log"
 
 # ---- 8. dev stack down (Task 3), last ----
 stack_down() {
