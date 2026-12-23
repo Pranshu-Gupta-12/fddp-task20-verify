@@ -93,9 +93,11 @@ env "${S3ENV[@]}" POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp RE
     "$W/bin/ingestion-service" > logs/ingestion-service.log 2>&1 & PIDS+=($!)
 # the ingestion service creates the topic, so it starts first
 wait_for 60 "ingestion service listening" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18692/v1/none)\" != 000 ]"
+# In an array: bash's "Killed" notice prints the command as written, so no password may stand in it (R-77).
+WORKER=(POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp BATCH_UPLOAD_POSTGRES_PASSWORD=fddp_batch_upload_local_only)
 start_worker() {  # start_worker <log>: the batch worker alone, as its own login
-  env "${S3ENV[@]}" POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp INGEST_API_ENABLED=false BATCH_UPLOAD_WORKER_ENABLED=true \
-      BATCH_UPLOAD_POSTGRES_PASSWORD=fddp_batch_upload_local_only BATCH_UPLOAD_LEASE=10s BATCH_UPLOAD_BLOCK_ROWS=$BLOCK BATCH_UPLOAD_POLL_INTERVAL=500ms \
+  env "${S3ENV[@]}" "${WORKER[@]}" INGEST_API_ENABLED=false BATCH_UPLOAD_WORKER_ENABLED=true \
+      BATCH_UPLOAD_LEASE=10s BATCH_UPLOAD_BLOCK_ROWS=$BLOCK BATCH_UPLOAD_POLL_INTERVAL=500ms \
       "$W/bin/ingestion-service" > "$1" 2>&1 &
   echo $! > worker.pid
 }
