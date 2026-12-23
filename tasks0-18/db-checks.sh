@@ -247,7 +247,7 @@ case "$ID" in
                WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('fddp_batch', c.oid, p)")" ""
     want "$(q "SELECT string_agg(attname, ',' ORDER BY attname) FROM pg_attribute WHERE attrelid = 'baselines'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_batch', 'baselines', attname, 'SELECT')")" "computed_stats,created_at,id,model_version_id,tenant_id"
     # Task 27 (0028) adds list_concept_targets for the same login.
-    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('fddp_batch', oid, 'EXECUTE')")" "concept_enqueue list_batch_targets list_concept_targets"  # + Task 29 (0030)
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('fddp_batch', oid, 'EXECUTE')")" "concept_enqueue list_batch_targets list_concept_targets rolling_baselines_due"  # + Task 29 (0030), Task 39B (0040)
     want "$(q "SELECT has_function_privilege('fddp_app', 'list_batch_targets()', 'EXECUTE') OR has_function_privilege('fddp_gateway', 'list_batch_targets()', 'EXECUTE')")" f
     as() { PGUSER=fddp_batch PGPASSWORD=fddp_batch_local_only psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
     T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'b26-probe', 'standard', 'us-east-1') RETURNING id")
@@ -998,6 +998,93 @@ case "$ID" in
     grep -q "fddp_usage_meter exists with an unsafe attribute" /tmp/u37-fc.log || { echo "unexpected error: $(tail -2 /tmp/u37-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT to_regclass('public.usage_meter_offsets') IS NULL")" t
     echo "fddp_usage: usage and tenants read-only, nothing without an assertion; fddp_usage_meter: definer functions only, a batch counts once; fail-closed" ;;
+  db-0040-rolling-baselines)  # Task 39B: a window's CHECKs; due forward only and never today; done/failed act on the due window only; one login per function; refused before 0031
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'r40-probe-$$', 'standard', 'us-east-1') RETURNING id")
+    M=$(q "INSERT INTO models (tenant_id, name) VALUES ('$T', 'r40') RETURNING id")
+    MV=$(q "INSERT INTO model_versions (model_id, tenant_id, version_label, feature_schema, status) VALUES ('$M', '$T', 'v1', '{\"x\":\"number\"}', 'active') RETURNING id")
+    S=r40_failclosed_$$
+    cleanup40() { q "DROP DATABASE IF EXISTS $S" >/dev/null 2>&1 || true
+      q "DELETE FROM concept_evaluation_queue WHERE tenant_id = '$T'; DELETE FROM baselines WHERE tenant_id = '$T'; DELETE FROM model_versions WHERE tenant_id = '$T'; DELETE FROM models WHERE tenant_id = '$T'; DELETE FROM tenants WHERE id = '$T'" >/dev/null 2>&1 || true; }
+    trap cleanup40 EXIT
+    base() { q "INSERT INTO baselines (model_version_id, tenant_id, type, reference_pointer, rolling_days) VALUES ('$MV', '$T', '$1', $2, $3) RETURNING id"; }
+    for bad40 in "rolling NULL 6" "rolling NULL 91" "static 's3://b/k' 30"; do
+      # shellcheck disable=SC2086
+      if base $bad40 >/dev/null 2>&1; then echo "accepted: $bad40"; exit 1; fi
+    done
+    ST=$(base static "'s3://b/k'" NULL); B=$(base rolling NULL 7)
+    if q "UPDATE baselines SET window_to = current_date WHERE id = '$B'" >/dev/null 2>&1; then echo "half a window stored"; exit 1; fi
+    if q "UPDATE baselines SET refresh_day = current_date WHERE id = '$ST'" >/dev/null 2>&1; then echo "a static baseline made due"; exit 1; fi
+    ago() { q "SELECT (now() AT TIME ZONE 'UTC')::date - $1"; }
+    as() { PGUSER=$1 PGPASSWORD="${1}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA -c "$2"; }
+    BT=fddp_batch; WK=fddp_baseline_stats; ONE='{"x": 1}'
+    row() { q "SELECT concat_ws(' ', stats_status, coalesce(window_from::text, '-'), coalesce(window_to::text, '-'), coalesce(refresh_day::text, '-'), coalesce(stats_error, '-'), coalesce(refresh_error, '-'), coalesce(computed_stats->>'x', '-')) FROM baselines WHERE id = '$B'"; }
+    mine() { as $WK "SELECT window_from || ' ' || window_to FROM rolling_baselines_pending(100) WHERE id = '$B'"; }
+    # a new baseline: the days up to yesterday; the first failure fails it; the next night tries again
+    want "$(mine)" "$(ago 7) $(ago 1)"
+    want "$(as $WK "SELECT rolling_baseline_schema('$T', '$B')::text")" '{"x": "number"}'
+    want "$(as $WK "SELECT rolling_baseline_failed('$T', '$B', '$(ago 1)', 'no data')")" t
+    want "$(row)" "failed - - - no data - -"
+    want "$(mine)" ""
+    as $BT "SELECT rolling_baselines_due('$(ago 2)')" >/dev/null
+    want "$(row)" "pending - - $(ago 2) - - -"
+    want "$(mine)" "$(ago 8) $(ago 2)"
+    # stored only for the window that is due, by the baseline's own tenant
+    want "$(as $WK "SELECT rolling_baseline_done('$T', '$B', '$(ago 3)', 7, '$ONE', NULL)")" f
+    want "$(as $WK "SELECT rolling_baseline_done(gen_random_uuid(), '$B', '$(ago 2)', 7, '$ONE', NULL)")" f
+    want "$(as $WK "SELECT rolling_baseline_done('$T', '$B', '$(ago 2)', 5, '$ONE', NULL)")" t
+    want "$(row)" "ready $(ago 8) $(ago 2) - - - 1"
+    # forward only, never the day in progress; the statistics in use stay while due and after a failure
+    as $BT "SELECT rolling_baselines_due('$(ago 2)')" >/dev/null; as $BT "SELECT rolling_baselines_due('$(ago 5)')" >/dev/null
+    want "$(as $BT "SELECT rolling_baselines_due('$(ago 0)')")" 0
+    want "$(mine)" ""
+    as $BT "SELECT rolling_baselines_due('$(ago 1)')" >/dev/null
+    want "$(row)" "ready $(ago 8) $(ago 2) $(ago 1) - - 1"
+    want "$(as $WK "SELECT rolling_baseline_failed('$T', '$B', '$(ago 1)', 'no data')")" t
+    want "$(row)" "ready $(ago 8) $(ago 2) - - no data 1"
+    as $BT "SELECT rolling_baselines_due('$(ago 1)')" >/dev/null
+    want "$(as $WK "SELECT rolling_baseline_done('$T', '$B', '$(ago 1)', 7, '{\"x\": 2}', NULL)")" t
+    want "$(row)" "ready $(ago 7) $(ago 1) - - - 2"
+    # rolling and static baselines do not mix; a suspended tenant is left alone
+    want "$(as $WK "SELECT count(*) FROM list_baselines_pending_stats(100) WHERE id = '$B'")" 0
+    want "$(as $WK "SELECT rolling_baseline_done('$T', '$ST', '$(ago 1)', 7, '$ONE', NULL)")" f
+    q "UPDATE baselines SET window_from = window_from - 1, window_to = window_to - 1 WHERE id = '$B'; UPDATE tenants SET status = 'suspended' WHERE id = '$T'" >/dev/null
+    as $BT "SELECT rolling_baselines_due('$(ago 1)')" >/dev/null
+    want "$(q "SELECT refresh_day IS NULL FROM baselines WHERE id = '$B'")" t
+    q "UPDATE tenants SET status = 'active' WHERE id = '$T'" >/dev/null
+    # one login per function
+    want "$(q "SELECT string_agg(p.proname || ':' || r.rolname, ' ' ORDER BY p.proname, r.rolname) FROM pg_proc p, pg_roles r WHERE p.proname LIKE 'rolling\\_baseline%' AND r.rolname LIKE 'fddp\\_%' AND NOT r.rolsuper AND has_function_privilege(r.rolname, p.oid, 'EXECUTE')")" \
+      "rolling_baseline_done:$WK rolling_baseline_failed:$WK rolling_baseline_schema:$WK rolling_baselines_due:$BT rolling_baselines_pending:$WK"
+    # concept_enqueue takes the regression metrics, and still nothing unknown
+    want "$(as $BT "SELECT concept_enqueue('$T', '$MV', 'price', '$(ago 1)', '{\"mae\": 1.5, \"rmse\": 2, \"bias\": -0.5, \"cusum_mae\": 0, \"cusum_rmse\": 0}')")" t
+    if as $BT "SELECT concept_enqueue('$T', '$MV', 'price', '$(ago 1)', '{\"cusum_bias\": 1}')" >/dev/null 2>&1; then echo "cusum_bias enqueued"; exit 1; fi
+    # fail-closed: without 0031 nothing is applied
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0031_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0040_rolling_baselines.sql >/tmp/r40-fc.log 2>&1; then
+      echo "0040 applied without 0031"; exit 1; fi
+    grep -q "apply 0031 first" /tmp/r40-fc.log || { echo "unexpected error: $(tail -2 /tmp/r40-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT count(*) FROM information_schema.columns WHERE table_name = 'baselines' AND column_name = 'rolling_days'")" 0
+    echo "rolling baselines: 7-90 days; due forward only, never today; stored only for the due window; a failed refresh keeps the statistics; one login per function; refused before 0031" ;;
+  ts-0009-regression)  # Task 39B: the concept functions take mae, rmse, bias and their CUSUMs; everything else as before
+    tq() { PGPORT=5433 PGDATABASE=fddp_metrics q "$1"; }
+    T=$(tq "SELECT gen_random_uuid()"); V=$(tq "SELECT gen_random_uuid()")
+    cleanup9() { tq "DELETE FROM drift_metrics_rollups WHERE model_version_id = '$V'" >/dev/null; }
+    trap cleanup9 EXIT
+    D="date_trunc('day', now(), 'UTC') - interval '1 day'"
+    inT() { PGPORT=5433 PGDATABASE=fddp_metrics PGUSER=fddp_metrics_batch PGPASSWORD=fddp_metrics_batch_local_only psql -X -q -v ON_ERROR_STOP=1 -tA -c "BEGIN" -c "SELECT set_config('app.tenant_id', '$T', true)" -c "$1" -c "COMMIT"; }
+    inT "SELECT metrics_concept_replace('$T','$V','price',$D,'metrics',ARRAY['mae','rmse','bias','label_count'],ARRAY[8,8.5,-2,40]::float8[],ARRAY[40,40,40,40]::bigint[])" >/dev/null
+    inT "SELECT metrics_concept_replace('$T','$V','price',$D,'cusum',ARRAY['cusum_mae','cusum_rmse'],ARRAY[1,2]::float8[],ARRAY[0,0]::bigint[])" >/dev/null
+    want "$(tq "SELECT string_agg(metric_type || ':' || value, ' ' ORDER BY metric_type) FROM drift_metrics_rollups WHERE model_version_id = '$V'")" "bias:-2 cusum_mae:1 cusum_rmse:2 label_count:40 mae:8 rmse:8.5"
+    inT "SELECT metrics_concept_replace('$T','$V','price',$D,'metrics',ARRAY['label_count'],ARRAY[3]::float8[],ARRAY[3]::bigint[])" >/dev/null
+    want "$(tq "SELECT string_agg(metric_type || ':' || value, ' ' ORDER BY metric_type) FROM drift_metrics_rollups WHERE model_version_id = '$V'")" "cusum_mae:1 cusum_rmse:2 label_count:3"
+    want "$(inT "SELECT count(*) FROM metrics_concept_series('$T','$V','price','rmse',$D - interval '89 days',$D)" | sed -n 2p)" 0
+    for bad9 in "'metrics',ARRAY['cusum_mae']" "'cusum',ARRAY['mae']" "'cusum',ARRAY['cusum_bias']" "'metrics',ARRAY['mape']"; do
+      if inT "SELECT metrics_concept_replace('$T','$V','price',$D,$bad9,ARRAY[1]::float8[],ARRAY[1]::bigint[])" >/dev/null 2>&1; then echo "accepted: $bad9"; exit 1; fi
+    done
+    echo "regression metrics stored and replaced exactly; a kind takes only its own names; no CUSUM of bias" ;;
   db-0039-escalation)  # Task 39A: the two rule settings and their CHECKs; escalate once and only an open warning; the engine's functions only; refused before 0032
     E=fddp_alert_engine
     T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'a39-probe-$$', 'standard', 'us-east-1') RETURNING id")
