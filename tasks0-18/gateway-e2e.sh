@@ -41,10 +41,10 @@ wait_for() {  # wait_for <seconds> <description> <command...>
 
 # ---- 1. build ----
 gw_build "$R" "$W/bin" || fail "build auth service / oidc stub"
-for m in model-registry-service ingestion-service baseline-service query-service alert-rule-service notification-service rbac-service audit-service; do
+for m in model-registry-service ingestion-service baseline-service query-service alert-rule-service notification-service rbac-service audit-service billing-service; do
   (cd "$R/apps/$m" && go build -o "$W/bin/$m" .) || fail "go build $m"
 done
-ok "built the auth service, the OIDC stub and the eight services (Task 34: the RBAC service; Task 36: the audit service's API)"
+ok "built the auth service, the OIDC stub and the nine services (Task 34: the RBAC service; Task 36: the audit service's API; Task 37: the billing service's usage API)"
 
 # ---- 2. issuer, services, auth service ----
 ISS=http://127.0.0.1:18900
@@ -54,10 +54,10 @@ wait_for 20 "OIDC stub serving discovery" curl -sf "$ISS/.well-known/openid-conf
 COMMON=(POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp REDIS_ADDR=localhost:6379 REDIS_PASSWORD=fddp_dev_local_only
         OIDC_ISSUER_URL="$ISS" OIDC_CLIENT_ID=fddp-gw-e2e)
 declare -A PORT=([model-registry-service]=18081 [ingestion-service]=18082 [baseline-service]=18083
-                 [query-service]=18084 [alert-rule-service]=18085 [notification-service]=18086 [rbac-service]=18088 [audit-service]=18089)
+                 [query-service]=18084 [alert-rule-service]=18085 [notification-service]=18086 [rbac-service]=18088 [audit-service]=18089 [billing-service]=18091)
 declare -A LOGIN=([model-registry-service]=fddp_registry [ingestion-service]=fddp_ingestion [baseline-service]=fddp_baseline
                   [query-service]=fddp_query [alert-rule-service]=fddp_alert_rules [notification-service]=fddp_notification
-                  [rbac-service]=fddp_rbac [audit-service]=fddp_audit_reader)
+                  [rbac-service]=fddp_rbac [audit-service]=fddp_audit_reader [billing-service]=fddp_usage)
 KEYRING="h23:$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
 for m in "${!PORT[@]}"; do
   extra=()
@@ -77,6 +77,9 @@ for m in "${!PORT[@]}"; do
                           AUDIT_API_POSTGRES_PASSWORD=fddp_audit_reader_local_only
                           S3_ENDPOINT=http://localhost:9000 S3_ACCESS_KEY_ID=fddp_dev S3_SECRET_ACCESS_KEY=fddp_dev_local_only
                           S3_FORCE_PATH_STYLE=true S3_REGION=us-east-1) ;;
+    # Task 37: the billing service's usage API only (no meter or storage measurement here).
+    billing-service) extra=(USAGE_METER_ENABLED=false USAGE_STORAGE_ENABLED=false USAGE_API_ENABLED=true
+                            USAGE_API_POSTGRES_PASSWORD=fddp_usage_local_only) ;;
   esac
   env "${COMMON[@]}" PORT="${PORT[$m]}" POSTGRES_USER="${LOGIN[$m]}" POSTGRES_PASSWORD="${LOGIN[$m]}_local_only" "${extra[@]}" \
     "$W/bin/$m" > "logs/$m.log" 2>&1 & PIDS+=($!)

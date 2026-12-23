@@ -954,6 +954,50 @@ case "$ID" in
     grep -q "fddp_audit_reader exists with an unsafe attribute" /tmp/x36-fc.log || { echo "unexpected error: $(tail -2 /tmp/x36-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT to_regclass('public.audit_exports') IS NULL")" t
     echo "fddp_audit_reader: pointers and its exports only, nothing without an assertion; fddp_audit_exporter: definer functions only, one job's tenant only; expiry; fail-closed" ;;
+  db-0037-usage)  # Task 37: fddp_usage reads usage_counters and tenants only; fddp_usage_meter has definer functions only; counted once; fail-closed
+    RD=fddp_usage; MT=fddp_usage_meter
+    for r in $RD $MT; do
+      want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$r'")" t
+    done
+    got=$(q "SELECT string_agg(c.relname||':'||p, ' ' ORDER BY c.relname, p) FROM pg_class c,
+               unnest(ARRAY['DELETE','INSERT','REFERENCES','SELECT','TRIGGER','TRUNCATE','UPDATE']) p
+              WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('$RD', c.oid, p)")
+    want "$got" "tenants:SELECT usage_counters:SELECT"
+    want "$(q "SELECT count(*) FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_table_privilege('$MT', c.oid, 'SELECT, INSERT, UPDATE, DELETE')")" 0
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND proname LIKE 'usage\\_%' AND has_function_privilege('$MT', oid, 'EXECUTE')")" "usage_meter_offset usage_meter_record usage_storage_record usage_storage_tenants"
+    want "$(q "SELECT count(*) FROM pg_proc WHERE proname LIKE 'usage\\_%' AND (has_function_privilege('$RD', oid, 'EXECUTE') OR has_function_privilege('public', oid, 'EXECUTE'))")" 0
+    want "$(q "SELECT relrowsecurity FROM pg_class WHERE oid = 'usage_meter_offsets'::regclass")" t
+    want "$(q "SELECT count(*) FROM pg_policy WHERE polname = 'tenant_assertion_usage' AND NOT polpermissive")" 2
+    # probes: a batch counts once, with its offset; the API login sees nothing without the gateway's assertion
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'u37-probe-$$', 'standard', 'us-east-1') RETURNING id")
+    q "DELETE FROM usage_meter_offsets WHERE topic = 'u37-probe'" >/dev/null
+    mt() { PGUSER=$MT PGPASSWORD="${MT}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA -c "$1"; }
+    rec="SELECT coalesce(usage_meter_record('u37-probe', 0, 0, 5, '[{\"tenant_id\":\"$T\",\"period\":\"2026-01\",\"predictions\":5}]')::text, 'stale')"
+    want "$(mt "$rec")" 0
+    want "$(mt "$rec")" stale
+    want "$(mt "SELECT usage_meter_offset('u37-probe', 0)")" 5
+    want "$(mt "SELECT usage_storage_record('$T', 77)")" t
+    want "$(q "SELECT sum(predictions_ingested) || ' ' || sum(storage_bytes) FROM usage_counters WHERE tenant_id = '$T'")" "5 77"
+    if mt "SELECT count(*) FROM usage_counters" >/dev/null 2>&1; then echo "$MT read usage_counters"; exit 1; fi
+    rd() { PGUSER=$RD PGPASSWORD="${RD}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
+    want "$(rd -c "BEGIN" -c "SET LOCAL app.tenant_id = '$T'" -c "SELECT count(*) FROM usage_counters" -c "COMMIT" | grep -E '^[0-9]+$')" 0
+    if rd -c "UPDATE usage_counters SET storage_bytes = 0" >/dev/null 2>&1; then echo "$RD updated usage_counters"; exit 1; fi
+    q "DELETE FROM usage_meter_offsets WHERE topic = 'u37-probe'" >/dev/null
+    # fail-closed: an unsafe fddp_usage_meter stops 0037 before any change
+    S=u37_failclosed_$$
+    q "DROP DATABASE IF EXISTS $S" >/dev/null; q "CREATE DATABASE $S" >/dev/null
+    restore37() { q "ALTER ROLE $MT NOCREATEDB" >/dev/null; q "DROP DATABASE IF EXISTS $S" >/dev/null; }
+    trap restore37 EXIT
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0037_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE $MT CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0037_usage_metering.sql >/tmp/u37-fc.log 2>&1; then
+      echo "0037 applied despite an unsafe $MT"; exit 1; fi
+    grep -q "fddp_usage_meter exists with an unsafe attribute" /tmp/u37-fc.log || { echo "unexpected error: $(tail -2 /tmp/u37-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT to_regclass('public.usage_meter_offsets') IS NULL")" t
+    echo "fddp_usage: usage and tenants read-only, nothing without an assertion; fddp_usage_meter: definer functions only, a batch counts once; fail-closed" ;;
   *) echo "unknown check: $ID"; exit 2 ;;
 esac
 echo "OK $ID"
