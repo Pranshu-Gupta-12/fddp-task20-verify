@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r70 (2026-12-24):** Task 39D (see `CHANGELOG_r70.md`): the dashboard shows accuracy up to 90 days back and downloads the results as a CSV file (Task 39D). The verification kits are unchanged. The checkpoint tree is now 705 files.
+
 > **r69 (2026-12-24):** Task 39C (see `CHANGELOG_r69.md`): a model version's stored drift and accuracy results can be downloaded as a CSV file (Task 39C). The verification kits are unchanged. The checkpoint tree is now 696 files.
 
 > **r67 (2026-12-23):** Task 39B (see `CHANGELOG_r67.md`): a baseline may be a window of days that moves every night, and models that predict a number get error metrics (Task 39B). The verification kits are unchanged. The checkpoint tree is now 685 files.
@@ -129,7 +131,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `860462040a910da0d90c91499b9ead5a9de5242bbc305c5cf7f23f8bde813ddd` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `19574b61a9623eec2008f16b229c14643164312f168ec0c1e3b302cd86411d57` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 
@@ -157,7 +159,7 @@ The package contains exactly the files allowed by proposal §6.
 | `compose/ae20-isolated.override.yml` | Run A: internal network; every host port removed (`!reset []`) | New |
 | `compose/ns20-isolated.override.yml` | Run B: the same isolation, plus the `mailpit` service (STARTTLS required; its certificate comes from a volume the runner fills) | New |
 | `runner/Dockerfile` | Runner image: Go 1.24.7, Python 3.12 with `drift-engine`, `psql`, `curl`. It verifies `SHA256SUMS.txt` (runner and kit files), the inputs and the checkpoint tree. | New, adapted from Task 19 |
-| `runner/expected-inputs.sha256`, `runner/checkpoint-tree.sha256` | Pins the three inputs and the 696-file checkpoint tree | New |
+| `runner/expected-inputs.sha256`, `runner/checkpoint-tree.sha256` | Pins the three inputs and the 705-file checkpoint tree | New |
 | `runner/runner-entrypoint.sh` | `run-a` and `run-b`, steps 0–9: secrets, inputs, services and freshness, prep, identity, kit, tree, sanitize, summary | New, adapted from Task 19 |
 | `runner/warm-build.sh` | Builds every Go binary of both runs once, at image build | New, adapted from Task 19 |
 | `runner/service-control.sh` | Stop/start allowlist through signal files | **Verbatim** from the Task 19 package, SHA-256 `6e812eef606a7ab67b4ee480250685f9659092d8b42cf5c90ffc06a7845aae99` |

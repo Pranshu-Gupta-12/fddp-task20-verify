@@ -165,11 +165,19 @@ PYEOF
 ISS="$KC/realms/$REALM"
 COMMON=(POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp REDIS_ADDR=localhost:6379 REDIS_PASSWORD=fddp_dev_local_only
         OIDC_ISSUER_URL="$ISS" OIDC_CLIENT_ID=fddp-api)
+EXPORT_S3=(S3_ENDPOINT=http://localhost:9000 S3_ACCESS_KEY_ID=fddp_dev S3_SECRET_ACCESS_KEY=fddp_dev_local_only S3_FORCE_PATH_STYLE=true
+           S3_REGION=us-east-1 DRIFT_EXPORT_BUCKET=fddp-exports)
 env "${COMMON[@]}" PORT=18281 POSTGRES_USER=fddp_registry POSTGRES_PASSWORD=fddp_registry_local_only \
   "$W/bin/model-registry-service" > logs/model-registry-service.log 2>&1 & PIDS+=($!)
 env "${COMMON[@]}" PORT=18284 POSTGRES_USER=fddp_query POSTGRES_PASSWORD=fddp_query_local_only \
   TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_DB=fddp_metrics TIMESCALE_USER=fddp_metrics_reader \
-  TIMESCALE_PASSWORD=fddp_metrics_reader_local_only "$W/bin/query-service" > logs/query-service.log 2>&1 & PIDS+=($!)
+  TIMESCALE_PASSWORD=fddp_metrics_reader_local_only "${EXPORT_S3[@]}" DRIFT_EXPORT_ENABLED=true "$W/bin/query-service" > logs/query-service.log 2>&1 & PIDS+=($!)
+# Task 39D: the export worker, as its own two logins, for the dashboard's results download.
+env POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp TIMESCALE_HOST=localhost TIMESCALE_PORT=5433 TIMESCALE_DB=fddp_metrics \
+  "${EXPORT_S3[@]}" QUERY_API_ENABLED=false DRIFT_EXPORT_ENABLED=false DRIFT_EXPORT_WORKER_ENABLED=true \
+  POSTGRES_USER=unused POSTGRES_PASSWORD= TIMESCALE_USER=unused TIMESCALE_PASSWORD= \
+  DRIFT_EXPORT_POSTGRES_PASSWORD=fddp_drift_exporter_local_only DRIFT_EXPORT_TIMESCALE_PASSWORD=fddp_metrics_exporter_local_only \
+  DRIFT_EXPORT_POLL_INTERVAL=500ms "$W/bin/query-service" > logs/export-worker.log 2>&1 & PIDS+=($!)
 # Task 32: the baseline service, as its own login, for the Reprocess jobs view's baseline list.
 env "${COMMON[@]}" PORT=18283 POSTGRES_USER=fddp_baseline POSTGRES_PASSWORD=fddp_baseline_local_only \
   "$W/bin/baseline-service" > logs/baseline-service.log 2>&1 & PIDS+=($!)
@@ -197,6 +205,7 @@ set +e
 (cd "$R/apps/api-gateway" && env LOGIN_E2E_URL="$ORIGIN" LOGIN_E2E_KEYCLOAK="$KC" LOGIN_E2E_REALM="$REALM" \
    LOGIN_E2E_ADMIN_PASSWORD="$KC_ADMIN_PW" LOGIN_E2E_TENANT="$TENANT" \
    LOGIN_E2E_USERS="viewer=alice:$PW_VIEWER,ml_engineer=bob:$PW_ML,logout=dave:$PW_LOGOUT,norole=carol:$PW_NOROLE" \
+   LOGIN_E2E_TSDB_DSN="postgres://fddp_dev:fddp_dev_local_only@localhost:5433/fddp_metrics?sslmode=disable" \
    LOGIN_E2E_FRESH=10s LOGIN_E2E_IDLE=20s LOGIN_E2E_AUTH_LOG="$W/logs/auth-service.log" LOGIN_E2E_SECRETS_OUT="$SECRETS" \
    go test -count=1 -p 1 -json -run 'TestLoginE2E' ./... > "$W/login.json")
 rc=$?
@@ -204,6 +213,8 @@ set -e
 cat "$W/login.json" >> "$OUTJSON"
 echo "login suite: PASS=$(grep -c '"Action":"pass","Package"[^}]*"Test"' "$W/login.json") FAIL=$(grep -c '"Action":"fail","Package"[^}]*"Test"' "$W/login.json") SKIP=$(grep -c '"Action":"skip","Package"[^}]*"Test"' "$W/login.json")"
 grep -h '"Output":"    login_e2e_test.go' "$W/login.json" | sed 's/.*"Output":"//; s/\\n"}$//' | grep -v -F -f "$SECRETS" | head -30 || true
+# Task 39D: its screen test ran (it was not skipped or filtered out).
+[ "$(grep -c '"Action":"pass","Package"[^}]*"Test":"TestLoginE2E_AccuracyScreenAPI"' "$W/login.json")" = 1 ] || rc=1
 [ $rc = 0 ] || fail "browser-login end-to-end suite"
 ok "browser-login end-to-end suite passed"
 
@@ -212,7 +223,7 @@ for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done; wait 2>/dev/null 
 stop_envoy_keycloak
 n=$(wc -l < "$SECRETS")
 [ "$n" -ge 20 ] || fail "the suite recorded only $n secret values; expected session IDs, codes and states"
-logs=(logs/auth-service.log logs/model-registry-service.log logs/query-service.log logs/baseline-service.log logs/alert-rule-service.log logs/staticsrv.log logs/envoy.log logs/keycloak.log)
+logs=(logs/auth-service.log logs/model-registry-service.log logs/query-service.log logs/export-worker.log logs/baseline-service.log logs/alert-rule-service.log logs/staticsrv.log logs/envoy.log logs/keycloak.log)
 for f in "${logs[@]}"; do [ -s "$f" ] || fail "missing log $f"; done
 hits=$( (grep -c -F -f "$SECRETS" "${logs[@]}" || true) | awk -F: '{s+=$2} END {print s+0}')
 [ "$hits" = 0 ] || fail "$hits log line(s) contain a secret value from this run"
