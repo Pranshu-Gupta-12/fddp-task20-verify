@@ -80,7 +80,7 @@ $WorkDir = Get-PackagePath 'work'
 $BaseCompose = Get-PackagePath 'work/compose-base/docker-compose.yml'
 $RunsDir = Get-PackagePath 'results/runs'
 $ExpectedHashes = [ordered]@{
-  'inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip' = '50b305d9aed3f035843e4f22ae69c6b162869410471a15c5a44072b80678d4f1'
+  'inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip' = '5f797d7f9486dc029f6851883ffd08dfb7efd87870aa5e5c4045720933cf3934'
   'inputs/alert-engine-real-infra-verification-kit.zip'                      = '5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d'
   'inputs/audit-real-infra-verification-kit.zip'                             = '786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5'
 }

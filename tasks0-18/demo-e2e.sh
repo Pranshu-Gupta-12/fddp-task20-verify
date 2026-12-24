@@ -153,6 +153,7 @@ step demo-size           size
 step demo-stop           stop first
 step demo-second-start   up second 900
 step demo-kept           visit kept
+step demo-limits         visit limits
 step demo-stop-again     stop second
 step demo-full-start     up full 1500 --profile full
 step demo-full-running   running "$FULL"

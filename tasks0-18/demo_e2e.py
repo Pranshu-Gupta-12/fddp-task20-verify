@@ -362,6 +362,57 @@ def kept():
     print("after stopping and starting again: the same charts, the same single alert and the approved repair, nothing written twice")
 
 
+def limits():
+    """Task 44: a limit set as on the Alerts page raises an alert, and a newly confirmed address receives it.
+    After kept(): that check wants the sample's one alert only."""
+    b, _ = demo_user()
+    m, v = sample(b)
+    rules, channels = f"/v1/models/{m['id']}/versions/{v['id']}/alert-rules", "/v1/notification-channels"
+    if [(x["feature_name"], x["metric_type"], x["threshold"]) for x in b.api(rules)] != [("amount", "psi", 0.2)]:
+        fail(f"limits at the start: {b.api(rules)}")
+    first = b.api(channels)["channels"]
+    if [(x["type"], x["verified"]) for x in first] != [("email", True)] or USER in json.dumps(first):
+        fail(f"addresses at the start: {first}")
+
+    # The address: not used before its code is entered, never shown in full.
+    new = f"alerts-{os.urandom(4).hex()}@example.test"
+    c = b.api(channels, "POST", 201, {"type": "email", "config": {"recipient": new}})
+    b.api(f"{channels}/{c['id']}/verify", "POST", 202)
+    mail = until(60, "the e-mail with the code", lambda: mails(new))[0]
+    text = b.once("GET", f"{MAIL}/api/v1/message/{mail['ID']}").json()["Text"]
+    code = re.search(r"code is: (\S+)", text)
+    if not code:
+        fail("the e-mail holds no code")
+    wrong = ("A" if code.group(1)[0] != "A" else "B") + code.group(1)[1:]
+    b.api(f"{channels}/{c['id']}/verify", "POST", 422, {"code": wrong})
+    if [x["verified"] for x in b.api(channels)["channels"] if x["id"] == c["id"]] != [False]:
+        fail("a wrong code confirms the address")
+    b.api(f"{channels}/{c['id']}/verify", "POST", 200, {"code": code.group(1)})
+    got = b.api(channels)["channels"]
+    if [(x["id"], x["verified"]) for x in got] != [(c["id"], True), (first[0]["id"], True)] or new in json.dumps(got):
+        fail(f"addresses after the code: {got}")
+
+    # The limit: half of what the chart shows now, on a measure without one.
+    value = points(b, m, v, "amount", "ks")[-1]["value"]
+    draft = {"feature_name": "amount", "metric_type": "ks", "threshold": round(value / 2, 3), "comparison": "gt", "suppression_window": "24h"}
+    r = b.api(rules, "POST", 201, draft)
+    raised = until(900, "an alert of the new limit", lambda: next(
+        (x for x in b.api("/v1/alerts?status=new")["alerts"] if x["alert_rule_id"] == r["id"]), None))
+    for to in (new, USER):
+        until(180, "the new alert's e-mail", lambda: any(raised["id"] in x["Subject"] for x in mails(to)))
+
+    # It has raised an alert, so it can only be turned off; an unused one can be deleted.
+    b.api(f"{rules}/{r['id']}", "DELETE", 409)
+    if b.api(f"{rules}/{r['id']}", "PATCH", body={"enabled": False})["enabled"]:
+        fail("the limit is still on")
+    unused = b.api(rules, "POST", 201, dict(draft, feature_name="account_age_days", threshold=1))
+    b.api(f"{rules}/{unused['id']}", "DELETE", 204)
+    b.api(f"{channels}/{c['id']}", "DELETE", 204)
+    if [x["id"] for x in b.api(channels)["channels"]] != [first[0]["id"]] or len(b.api(rules)) != 2:
+        fail("the removed address or limit is still listed")
+    print(f"a limit of {draft['threshold']} on amount raised an alert at {raised['last_observed_value']:.3f}; both confirmed addresses received it")
+
+
 def full():
     b, _ = demo_user()
     m, v = sample(b)
@@ -377,4 +428,4 @@ def full():
 
 
 if __name__ == "__main__":
-    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, full)}[sys.argv[1]]()
+    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, limits, full)}[sys.argv[1]]()
