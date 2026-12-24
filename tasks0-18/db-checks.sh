@@ -123,7 +123,7 @@ case "$ID" in
       want "$(q "SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname='$r'")" 0
       want "$(q "SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname='$r'")" 0
     done ;;
-  db-0024-grant-matrix)  # Task 22: exactly the grants ADR-0012 lists, nothing more (Task 30, 0031: fddp_dispatch and fddp_stream have none; Task 31, 0032: nor fddp_alert_engine; Task 33, 0033: fddp_alert_rules reads alerts; Task 38, 0038: fddp_ingestion reads batch_upload_jobs; Task 39C, 0041: fddp_query reads drift_exports and writes audit_outbox)
+  db-0024-grant-matrix)  # Task 22: exactly the grants ADR-0012 lists, nothing more (Task 30, 0031: fddp_dispatch and fddp_stream have none; Task 31, 0032: nor fddp_alert_engine; Task 33, 0033: fddp_alert_rules reads alerts; Task 38, 0038: fddp_ingestion reads batch_upload_jobs; Task 39C, 0041: fddp_query reads drift_exports and writes audit_outbox; Task 43, 0042: fddp_registry reads repairs and their files, and the training setting)
     got=$(q "SELECT string_agg(x, ' ' ORDER BY x) FROM (
       SELECT r||':'||c.relname||':'||p AS x FROM unnest(string_to_array('$ROLES24', ' ')) r, pg_class c,
              unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p
@@ -132,6 +132,7 @@ case "$ID" in
       fddp_registry:tenants:SELECT fddp_registry:models:SELECT fddp_registry:models:INSERT fddp_registry:model_versions:SELECT \
       fddp_registry:model_versions:INSERT fddp_registry:model_versions:UPDATE fddp_registry:audit_outbox:INSERT \
       fddp_registry:baselines:SELECT fddp_registry:reprocess_jobs:SELECT fddp_registry:reprocess_jobs:INSERT \
+      fddp_registry:repair_jobs:SELECT fddp_registry:repair_model_files:SELECT fddp_registry:training_settings:SELECT fddp_registry:training_settings:INSERT \
       fddp_ingestion:tenants:SELECT fddp_ingestion:model_versions:SELECT fddp_ingestion:batch_upload_jobs:SELECT \
       fddp_baseline:tenants:SELECT fddp_baseline:baselines:SELECT fddp_baseline:baselines:INSERT fddp_baseline:model_versions:SELECT fddp_baseline:audit_outbox:INSERT \
       fddp_query:tenants:SELECT fddp_query:model_versions:SELECT fddp_query:drift_exports:SELECT fddp_query:audit_outbox:INSERT \
@@ -998,6 +999,78 @@ case "$ID" in
     grep -q "fddp_usage_meter exists with an unsafe attribute" /tmp/u37-fc.log || { echo "unexpected error: $(tail -2 /tmp/u37-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT to_regclass('public.usage_meter_offsets') IS NULL")" t
     echo "fddp_usage: usage and tenants read-only, nothing without an assertion; fddp_usage_meter: definer functions only, a batch counts once; fail-closed" ;;
+  db-0042-model-repair)  # Task 43: the setting and the repairs: fddp_registry asks and decides only; fddp_repair has definer functions only; off means off; attempts fence; files expire; fail-closed
+    RW=fddp_repair
+    want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$RW'")" t
+    want "$(q "SELECT count(*) FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_any_column_privilege('$RW', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')")" 0
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('$RW', oid, 'EXECUTE')")" "repair_claim repair_fail repair_finish repair_heartbeat repair_inputs repair_purge"
+    want "$(q "SELECT count(*) FROM pg_proc WHERE proname LIKE 'repair\\_%' AND (has_function_privilege('fddp_registry', oid, 'EXECUTE') OR has_function_privilege('public', oid, 'EXECUTE'))")" 0
+    cols42() { q "SELECT coalesce(string_agg(attname, ',' ORDER BY attname), '') FROM pg_attribute WHERE attrelid = '$1'::regclass AND attnum > 0 AND NOT attisdropped AND has_column_privilege('fddp_registry', '$1', attname, '$2')"; }
+    want "$(cols42 repair_jobs INSERT)" costs,from_day,model_id,model_version_id,target,tenant_id,to_day
+    want "$(cols42 repair_jobs UPDATE)" chosen,created_version_id,decided_at,decision
+    want "$(cols42 repair_model_files INSERT)$(cols42 repair_model_files UPDATE)" ""
+    want "$(cols42 training_settings UPDATE)" enabled,updated_at
+    for t in training_settings repair_jobs repair_model_files; do
+      want "$(q "SELECT has_table_privilege('fddp_registry', '$t', 'DELETE') OR has_table_privilege('fddp_registry', '$t', 'TRUNCATE')")" f
+      want "$(q "SELECT relrowsecurity FROM pg_class WHERE oid = '$t'::regclass")" t
+      want "$(q "SELECT count(*) FROM pg_policy WHERE polrelid = '$t'::regclass AND polname = 'tenant_assertion' AND NOT polpermissive")" 1
+    done
+    T=$(q "INSERT INTO tenants (id, name, tier, region, retention_policy) VALUES (gen_random_uuid(), 'c43-probe-$$', 'standard', 'us-east-1', '{\"version\": 1, \"raw_archive_days\": 90}') RETURNING id")
+    M=$(q "INSERT INTO models (tenant_id, name) VALUES ('$T', 'c43') RETURNING id")
+    MV=$(q "INSERT INTO model_versions (model_id, tenant_id, version_label, feature_schema, status) VALUES ('$M', '$T', 'v1', '{\"x\":\"number\"}', 'active') RETURNING id")
+    S=c43_failclosed_$$
+    cleanup42() { q "ALTER ROLE $RW NOCREATEDB" >/dev/null 2>&1 || true; q "DROP DATABASE IF EXISTS $S" >/dev/null 2>&1 || true
+      q "DELETE FROM repair_model_files WHERE tenant_id = '$T'; DELETE FROM repair_jobs WHERE tenant_id = '$T'; DELETE FROM training_settings WHERE tenant_id = '$T'; DELETE FROM model_versions WHERE tenant_id = '$T'; DELETE FROM models WHERE tenant_id = '$T'; DELETE FROM tenants WHERE id = '$T'" >/dev/null 2>&1 || true; }
+    trap cleanup42 EXIT
+    job() { q "INSERT INTO repair_jobs (tenant_id, model_id, model_version_id, from_day, to_day, target) VALUES ('$T', '$M', '$MV', ${1:-current_date - 9}, ${2:-current_date}, 'y') RETURNING id"; }
+    rw() { PGUSER=$RW PGPASSWORD="${RW}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA -c "$1"; }
+    state() { q "SELECT status || ' ' || coalesce(error_code, '-') FROM repair_jobs WHERE id = '$1'"; }
+    files() { q "SELECT count(*) FROM repair_model_files WHERE job_id = '$1'"; }
+    if job "current_date" "current_date - 1" >/dev/null 2>&1; then echo "accepted: days that end before they start"; exit 1; fi
+    if job "current_date - 366" >/dev/null 2>&1; then echo "accepted: more than 366 days"; exit 1; fi
+    for t in repair_jobs repair_model_files training_settings; do
+      if rw "SELECT count(*) FROM $t" >/dev/null 2>&1; then echo "$RW read $t"; exit 1; fi
+      want "$(PGUSER=fddp_registry PGPASSWORD=fddp_registry_local_only psql -X -q -v ON_ERROR_STOP=1 -tA -c "BEGIN" -c "SET LOCAL app.tenant_id = '$T'" -c "SELECT count(*) FROM $t" -c "COMMIT" | grep -E '^[0-9]+$')" 0
+    done
+    q "UPDATE repair_jobs SET status = 'failed', error_code = 'probe', finished_at = now() WHERE status IN ('pending', 'running')" >/dev/null
+    # no row in training_settings means no: a waiting repair is refused, never started
+    J=$(job); want "$(rw "SELECT count(*) FROM repair_claim(900)")" 0; want "$(state "$J")" "failed training_off"
+    q "INSERT INTO training_settings (tenant_id, enabled) VALUES ('$T', true)" >/dev/null
+    J=$(job); K=$(job)
+    q "UPDATE tenants SET status = 'suspended' WHERE id = '$T'" >/dev/null; want "$(rw "SELECT count(*) FROM repair_claim(900)")" 0
+    q "UPDATE tenants SET status = 'active' WHERE id = '$T'" >/dev/null
+    want "$(rw "SELECT id::text || ' ' || tenant_id::text || ' ' || model_version_id::text || ' ' || attempt FROM repair_claim(900)")" "$J $T $MV 1"
+    want "$(rw "SELECT count(*) FROM repair_claim(900)")" 0  # one at a time per tenant
+    want "$(rw "SELECT feature_schema || ' ' || raw_archive_days FROM (SELECT feature_schema::text, raw_archive_days FROM repair_inputs('$J', 1)) i")" '{"x": "number"} 90'
+    q "UPDATE repair_jobs SET heartbeat_at = now() - interval '16 minutes' WHERE id = '$J'" >/dev/null
+    want "$(rw "SELECT attempt FROM repair_claim(900) WHERE id = '$J'")" 2
+    want "$(rw "SELECT repair_heartbeat('$J', 1) OR repair_finish('$J', 1, '{}', 'x') OR repair_fail('$J', 1, 'late')")" f
+    want "$(rw "SELECT count(*) FROM repair_inputs('$J', 1)")" 0
+    want "$(rw "SELECT repair_heartbeat('$J', 2) AND repair_finish('$J', 2, '{\"best\": \"new_model\"}', 'x')")" t
+    want "$(state "$J") $(files "$J")" "completed - 1"
+    want "$(q "SELECT file_expires_at BETWEEN now() + interval '29 days' AND now() + interval '31 days' FROM repair_jobs WHERE id = '$J'")" t
+    rw "SELECT repair_purge()" >/dev/null; want "$(files "$J")" 1
+    q "UPDATE repair_jobs SET decision = 'rejected', decided_at = now() WHERE id = '$J'" >/dev/null
+    rw "SELECT repair_purge()" >/dev/null; want "$(files "$J")" 0
+    # turned off while a repair runs: it stops at its next sign of life, and nothing of it is kept
+    want "$(rw "SELECT id FROM repair_claim(900)")" "$K"
+    q "UPDATE training_settings SET enabled = false WHERE tenant_id = '$T'" >/dev/null
+    want "$(rw "SELECT repair_finish('$K', 1, '{}', 'x')")" f; want "$(state "$K") $(files "$K")" "failed training_off 0"
+    q "UPDATE training_settings SET enabled = true WHERE tenant_id = '$T'" >/dev/null
+    J=$(job); q "UPDATE repair_jobs SET status = 'running', attempt = 3, started_at = now(), heartbeat_at = now() - interval '16 minutes' WHERE id = '$J'" >/dev/null
+    want "$(rw "SELECT count(*) FROM repair_claim(900)")" 0; want "$(state "$J")" "failed worker_lost"
+    # fail-closed: an unsafe fddp_repair stops 0042 before any change
+    q "CREATE DATABASE $S" >/dev/null
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0042_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE $RW CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0042_model_repair.sql >/tmp/c43-fc.log 2>&1; then
+      echo "0042 applied despite an unsafe $RW"; exit 1; fi
+    grep -q "fddp_repair exists with an unsafe attribute" /tmp/c43-fc.log || { echo "unexpected error: $(tail -2 /tmp/c43-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT to_regclass('public.repair_jobs') IS NULL")" t
+    echo "fddp_registry: asks and decides, nothing without an assertion; fddp_repair: definer functions only; off means off; a lost attempt cannot finish; files expire; fail-closed" ;;
   db-0041-drift-exports)  # Task 39C: fddp_query creates and reads its exports only; fddp_drift_exporter has definer functions only; attempts fence; expiry; fail-closed
     EX=fddp_drift_exporter
     want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$EX'")" t

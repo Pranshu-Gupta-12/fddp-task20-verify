@@ -11,7 +11,7 @@ R=$(cd "${1:?repo-dir}" && pwd); mkdir -p "${2:?out-dir}"; O=$(cd "$2" && pwd)
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export DEMO_WORK="$O/work/demo"; mkdir -p "$DEMO_WORK" "$O/logs/containers"; : > "$O/steps.tsv"
 FILE=tools/local-dev-stack/docker-compose.demo.yml
-LIGHT=23 FULL=28          # parts that keep running (ADR-0034)
+LIGHT=24 FULL=29          # parts that keep running (ADR-0034, ADR-0035)
 MEMORY_LIMIT_MB=3584      # 3.5 GB: above it the plan goes back to the owner
 cd "$R" || exit 1
 
@@ -111,6 +111,19 @@ sys.exit(0 if len(rows) > 0 and total <= limit else 1)
 PY
 }
 
+repair() {  # Task 43: the repairs, then the downloaded file answers a row on its own
+  visit repair || return 1
+  docker exec -i fddp-demo-repair-worker-1 python -c '
+import sys
+import numpy as np
+import onnxruntime as ort
+s = ort.InferenceSession(sys.stdin.buffer.read(), providers=["CPUExecutionProvider"])
+row = {i.name: np.array([["x"]], object) if "string" in i.type else np.ones((1, 1), np.float32) for i in s.get_inputs()}
+out = dict(zip([o.name for o in s.get_outputs()], s.run(None, row)))
+print("the downloaded model takes", sorted(row), "and answers", {k: v.tolist() for k, v in out.items()})
+sys.exit(0 if "answer" in out else 1)' < "$DEMO_WORK/model.onnx"
+}
+
 no_keys() {  # the generated keys are in no output of any part, in any of the starts
   [ "$(wc -l < "$DEMO_WORK/.keys")" = 5 ] || { echo "expected 5 keys"; return 1; }
   local hits; hits=$(grep -rlFf "$DEMO_WORK/.keys" "$O/logs")
@@ -131,6 +144,7 @@ step demo-signin         visit signin
 step demo-model          visit model
 step demo-drift          visit drift
 step demo-alert          visit alert
+step demo-repair         repair
 step demo-create-account visit create_account
 step demo-live           visit live
 step demo-size           size

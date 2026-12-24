@@ -149,8 +149,8 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
   # Task 26 (migration 0027 / timeseries 0006): the batch worker's two logins.
   # Task 28 (migration 0029 / timeseries 0008): the backfill pool's two logins.
   # Task 30 (migration 0031): notify-e2e runs the notification relay as its own login.
-  # Task 34 (migration 0034): the RBAC service's login. Task 36 (0036): the audit API and export worker. Task 37 (0037): the usage API and meter. Task 38 (0038): the batch-upload worker. Task 39C (0041, timeseries/0010): the export worker.
-  for r in fddp_notification_relay fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway fddp_notification_router fddp_batch fddp_backfill fddp_rbac fddp_audit_reader fddp_audit_exporter fddp_usage fddp_usage_meter fddp_batch_upload fddp_drift_exporter; do
+  # Task 34 (migration 0034): the RBAC service's login. Task 36 (0036): the audit API and export worker. Task 37 (0037): the usage API and meter. Task 38 (0038): the batch-upload worker. Task 39C (0041, timeseries/0010): the export worker. Task 43 (0042): the repair worker.
+  for r in fddp_notification_relay fddp_registry fddp_ingestion fddp_baseline fddp_query fddp_alert_rules fddp_notification fddp_alert_engine fddp_dispatch fddp_stream fddp_gateway fddp_notification_router fddp_batch fddp_backfill fddp_rbac fddp_audit_reader fddp_audit_exporter fddp_usage fddp_usage_meter fddp_batch_upload fddp_drift_exporter fddp_repair; do
     PG -d fddp -c "ALTER ROLE $r PASSWORD '${r}_local_only'" || return 1
   done &&
   PGPASSWORD=fddp_dev_local_only psql -X -q -h localhost -p 5433 -U fddp_dev -d fddp_metrics \
@@ -160,7 +160,7 @@ role_passwords() {  # as 06_regression/setup-disposable-db.sh
 }
 step harness-roles role_passwords
 # Task 22 checks that need the role passwords (and, for ts-0004, the TSDB migrations).
-for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch db-0028-performance-spec ts-0007-concept db-0029-backfill ts-0008-reprocess db-0030-concept-queue db-0031-worker-logins db-0032-alert-engine-login db-0033-alerts-api db-0034-users db-0035-api-keys db-0036-audit-log db-0037-usage db-0038-batch-upload db-0039-escalation db-0040-rolling-baselines ts-0009-regression db-0041-drift-exports ts-0010-metrics-export; do
+for c in db-0024-roles db-0024-grant-matrix db-0024-login-probes db-0024-fail-closed ts-0004-writer db-0025-gateway-role db-0027-batch-role ts-0006-batch db-0028-performance-spec ts-0007-concept db-0029-backfill ts-0008-reprocess db-0030-concept-queue db-0031-worker-logins db-0032-alert-engine-login db-0033-alerts-api db-0034-users db-0035-api-keys db-0036-audit-log db-0037-usage db-0038-batch-upload db-0039-escalation db-0040-rolling-baselines ts-0009-regression db-0041-drift-exports ts-0010-metrics-export db-0042-model-repair; do
   step "$c" bash "$H/db-checks.sh" "$c" "$R"
 done
 # Task 25 (migrations 0026, timeseries/0005, ADR-0015): one assertion key per run, loaded into both
@@ -180,7 +180,7 @@ venv_setup() {
   cp -a "$R/workers/baseline-stats-worker" "$W/bsw-copy" && cp -a "$R/workers/batch-worker" "$W/bw-copy" &&
   python3 -m venv "$W/venv" && "$W/venv/bin/pip" install -q "$W/de-copy[test]" openapi-spec-validator pyyaml ruff &&
   "$W/venv/bin/pip" install -q "$W/bsw-copy[test]" &&  # r8; drift engine already installed above
-  "$W/venv/bin/pip" install -q "$W/bw-copy[test]"      # Task 26: the batch worker (temporalio from PyPI)
+  "$W/venv/bin/pip" install -q "$W/bw-copy[test,repair]"  # Task 26: the batch worker (temporalio from PyPI); Task 43: its training tools
 }
 step harness-venv venv_setup
 export STREAM_WORKER_TEST_PYTHON="$W/venv/bin/python" PATH="$W/venv/bin:$PATH"

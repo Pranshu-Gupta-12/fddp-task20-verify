@@ -13,13 +13,14 @@ import re
 import sys
 import time
 import urllib.parse
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 SITE = "http://localhost:8000"
 MAIL = "http://localhost:8025"
 KEYCLOAK = "http://keycloak.localhost:8180"
 USER, PASSWORD = "demo@fddp.localhost", "fddp_demo_local_only"  # as printed by the demo
 MODEL = "sample-card-fraud"
+REPAIRS = {"sample-late-payment": "pays_late", "sample-support-topic": "topic", "sample-house-price": "price"}  # Task 43
 WORK = os.environ["DEMO_WORK"]
 
 
@@ -29,7 +30,7 @@ def fail(msg):
 
 class Reply:
     def __init__(self, url, status, headers, body):
-        self.url, self.status, self.headers, self.body = url, status, headers, body
+        self.url, self.status, self.headers, self.body, self.raw = url, status, headers, body.decode("utf-8", "replace"), body
 
     def json(self):
         return json.loads(self.body)
@@ -66,7 +67,7 @@ class Browser:
                     cookies.pop(name, None)
                 else:
                     cookies[name] = value
-            return Reply(url, r.status, r.headers, r.read().decode("utf-8", "replace"))
+            return Reply(url, r.status, r.headers, r.read())
         finally:
             c.close()
 
@@ -78,8 +79,11 @@ class Browser:
             r = self.once("GET", urllib.parse.urljoin(r.url, r.headers["Location"]))
         fail("too many redirects")
 
-    def api(self, path, method="GET", want=200):
-        r = self.once(method, SITE + path, headers={"Origin": SITE})
+    def api(self, path, method="GET", want=200, body=None):
+        h = {"Origin": SITE}
+        if body is not None:
+            h["Content-Type"] = "application/json"
+        r = self.once(method, SITE + path, body=json.dumps(body) if body is not None else None, headers=h)
         if r.status != want:
             fail(f"{method} {path.split('?')[0]}: {r.status}, want {want}: {r.body[:200]}")
         return r.json() if r.body else None
@@ -110,14 +114,15 @@ def demo_user():
     return b, sign_in(b, USER, PASSWORD)
 
 
-def sample(b):
-    m = [x for x in b.api("/v1/models") if x["name"] == MODEL]
+def sample(b, name=MODEL, labels=("v1",)):
+    m = [x for x in b.api("/v1/models") if x["name"] == name]
     if len(m) != 1:
-        fail(f"{len(m)} models named {MODEL}")
+        fail(f"{len(m)} models named {name}")
     v = b.api(f"/v1/models/{m[0]['id']}/versions")
     v = v["versions"] if isinstance(v, dict) else v
-    if len(v) != 1:
-        fail(f"{len(v)} versions of {MODEL}")
+    v = sorted(v, key=lambda x: x["version_label"])
+    if [x["version_label"] for x in v] != list(labels):
+        fail(f"versions of {name}: {[x['version_label'] for x in v]}")
     return m[0], v[0]
 
 
@@ -235,6 +240,68 @@ def alert():
     print("one open alert on amount, and its e-mail is in the mailbox")
 
 
+def repair():
+    """Task 43: all three kinds of model, trained and compared by the real repair worker."""
+    b, _ = demo_user()
+    today = datetime.now(timezone.utc).date()
+    days = {"from": str(today - timedelta(days=29)), "to": str(today)}
+
+    def start(name, want=202, **more):
+        m, v = sample(b, name)
+        if name in REPAIRS and "invented" not in (m.get("description") or ""):
+            fail(f"{name} does not say that its data is invented")
+        return b.api(f"/v1/models/{m['id']}/versions/{v['id']}/repairs", "POST", want, dict(days, **more))
+
+    def finished(job):
+        r = until(300, "a finished repair", lambda: next(
+            (x for x in [b.api(f"/v1/repairs/{job['id']}")] if x["status"] in ("completed", "failed")), None))
+        return r
+
+    if b.api("/v1/training-setting")["enabled"]:
+        fail("training on stored data is allowed before anybody allowed it")
+    start("sample-late-payment", want=409)
+    b.api("/v1/training-setting", "PATCH", body={"enabled": True})
+
+    done = {}
+    for name, job in {name: start(name, target=label) for name, label in REPAIRS.items()}.items():
+        r = done[name] = finished(job)
+        if r["status"] != "completed" or r["result"]["best"] != "new_model":
+            fail(f"{name}: {r['status']} {r.get('error_code')} {(r.get('result') or {}).get('best')}")
+        now, new = [next(c["metrics"] for c in r["result"]["candidates"] if c["name"] == n) for n in ("current", "new_model")]
+        measure = r["result"]["measure"]
+        if (new[measure] >= now[measure]) if measure == "mae" else (new[measure] <= now[measure]):
+            fail(f"{name}: called better with {measure} {new[measure]} against {now[measure]}")
+        print(f"{name}: {measure} {now[measure]:.3f} now, {new[measure]:.3f} with the new model")
+
+    # The honest answers: when a wrong "yes" costs next to nothing, always saying yes wins; a day of data is not enough.
+    none = finished(start("sample-late-payment", costs={"missed_yes": 100, "false_yes": 5}))
+    if none["status"] != "completed" or none["result"]["best"] is not None:
+        fail(f"no better model expected: {none['status']} {(none.get('result') or {}).get('best')}")
+    b.api(f"/v1/repairs/{none['id']}/approve", "POST", 409, {"candidate": "new_model", "version_label": "v9"})
+    few = finished(start(MODEL))
+    if few.get("error_code") != "not_enough_days":
+        fail(f"{MODEL}: {few['status']} {few.get('error_code')}")
+
+    # A person decides: nothing to download before, a file and a new version after; a rejected one stays closed.
+    r = done["sample-late-payment"]
+    b.api(f"/v1/repairs/{r['id']}/model", want=409)
+    r = b.api(f"/v1/repairs/{r['id']}/approve", "POST", body={"candidate": "new_model", "version_label": "v2"})
+    m, _ = sample(b, "sample-late-payment", ("v1", "v2"))
+    b.api(f"/v1/models/{m['id']}/versions/{r['created_version_id']}/baselines", "POST", 201,
+          {"type": "rolling", "rolling_window_config": {"days": 7}})
+    f = b.once("GET", f"{SITE}/v1/repairs/{r['id']}/model")
+    if f.status != 200 or "attachment" not in (f.headers["Content-Disposition"] or "") or len(f.raw) != int(f.headers["Content-Length"]):
+        fail(f"the model file: {f.status}, {len(f.raw)} bytes")
+    with open(os.path.join(WORK, "model.onnx"), "wb") as out:
+        out.write(f.raw)
+    rejected = done["sample-house-price"]["id"]
+    b.api(f"/v1/repairs/{rejected}/reject", "POST")
+    b.api(f"/v1/repairs/{rejected}/approve", "POST", 409, {"candidate": "new_model", "version_label": "v2"})
+    b.api(f"/v1/repairs/{rejected}/model", want=409)
+    remember("repair", r["id"])
+    print(f"off until allowed; no better model and too few days are said plainly; approved, saved as v2, {len(f.raw)} bytes downloaded")
+
+
 def create_account():
     b, new = Browser(), f"visitor-{os.urandom(4).hex()}@example.test"
     page = b.go(SITE + "/auth/register")
@@ -282,7 +349,11 @@ def kept():
     ids = [x["id"] for x in b.api(f"/v1/alerts?model_id={m['id']}")["alerts"]]
     if ids != [remember("alert")]:
         fail(f"{len(ids)} alerts after a restart")
-    print("after stopping and starting again: the same charts and the same single alert, nothing written twice")
+    for name in REPAIRS:
+        sample(b, name, ("v1", "v2") if name == "sample-late-payment" else ("v1",))
+    if b.api(f"/v1/repairs/{remember('repair')}")["decision"] != "approved":
+        fail("the approved repair is not there after a restart")
+    print("after stopping and starting again: the same charts, the same single alert and the approved repair, nothing written twice")
 
 
 def full():
@@ -300,4 +371,4 @@ def full():
 
 
 if __name__ == "__main__":
-    {f.__name__: f for f in (signin, model, drift, live, alert, create_account, kept, full)}[sys.argv[1]]()
+    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, full)}[sys.argv[1]]()

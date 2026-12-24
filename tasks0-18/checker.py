@@ -116,7 +116,8 @@ NEEDS_STACK = {s: 'dev-stack-healthy' for s in (
     'db-0038-batch-upload', 'batch-upload-e2e',
     'db-0039-escalation', 'escalation-e2e',
     'db-0040-rolling-baselines', 'ts-0009-regression', 'rolling-regression-e2e',
-    'db-0041-drift-exports', 'ts-0010-metrics-export', 'drift-export-e2e')}
+    'db-0041-drift-exports', 'ts-0010-metrics-export', 'drift-export-e2e',
+    'db-0042-model-repair')}
 
 
 def pick(names, pattern):
