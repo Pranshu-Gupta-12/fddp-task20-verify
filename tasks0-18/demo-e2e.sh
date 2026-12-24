@@ -126,11 +126,12 @@ sys.exit(0 if "answer" in out else 1)' < "$DEMO_WORK/model.onnx" || return 1
   if docker logs fddp-demo-repair-worker-1 2>&1 | grep telemetry_1ds; then echo "onnxruntime's usage reports are on"; return 1; fi
 }
 
-no_keys() {  # the generated keys are in no output of any part, in any of the starts
+no_keys() {  # the generated keys, and those made on the Settings page, are in no output of any part, in any of the starts
   [ "$(wc -l < "$DEMO_WORK/.keys")" = 5 ] || { echo "expected 5 keys"; return 1; }
-  local hits; hits=$(grep -rlFf "$DEMO_WORK/.keys" "$O/logs")
+  cat "$DEMO_WORK/.keys" "$DEMO_WORK/.made-keys" 2>/dev/null > "$DEMO_WORK/.all-keys"  # demo-settings fails when it makes none
+  local n hits; n=$(wc -l < "$DEMO_WORK/.all-keys"); hits=$(grep -rlFf "$DEMO_WORK/.all-keys" "$O/logs")
   if [ -n "$hits" ]; then echo "a key is in: $hits"; echo "$hits" | xargs rm -f; return 1; fi
-  echo "$(ls "$O/logs/containers" | wc -l) logs of the parts hold none of the 5 keys"
+  echo "$(ls "$O/logs/containers" | wc -l) logs of the parts hold none of the $n keys"
 }
 
 gone() {  # nothing is left behind
@@ -154,6 +155,7 @@ step demo-stop           stop first
 step demo-second-start   up second 900
 step demo-kept           visit kept
 step demo-limits         visit limits
+step demo-settings       visit settings
 step demo-stop-again     stop second
 step demo-full-start     up full 1500 --profile full
 step demo-full-running   running "$FULL"

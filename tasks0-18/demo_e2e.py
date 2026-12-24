@@ -308,8 +308,8 @@ def repair():
     print(f"off until allowed; no better model and too few days are said plainly; approved, saved as v2, {len(f.raw)} bytes downloaded")
 
 
-def create_account():
-    b, new = Browser(), f"visitor-{os.urandom(4).hex()}@example.test"
+def register(b, new):
+    """Create account as a new person does; returns the password chosen."""
     page = b.go(SITE + "/auth/register")
     action = form_action(page, "registration")
     if not action:
@@ -333,6 +333,12 @@ def create_account():
     page = b.go(action, {"password-new": password, "password-confirm": password})
     if page.url != SITE + "/":
         fail(f"choosing a password ended with {page.brief()}")
+    return password
+
+
+def create_account():
+    b, new = Browser(), f"visitor-{os.urandom(4).hex()}@example.test"
+    password = register(b, new)
     s = sign_in(b, new, password)
     if sign_in(Browser(), new, password)["tenant_id"] != s["tenant_id"]:
         fail("signing in again leads to another workspace")
@@ -413,6 +419,96 @@ def limits():
     print(f"a limit of {draft['threshold']} on amount raised an alert at {raised['last_observed_value']:.3f}; both confirmed addresses received it")
 
 
+def settings():
+    """Task 45: a key made as on the Settings page sends data, is replaced and revoked;
+    an invited person joins, gets another role and is removed."""
+    b, me = demo_user()
+    m, v = sample(b)
+    keys, team = "/v1/api-keys", "/v1/users"
+    mine = {"model_id": m["id"], "model_version_id": v["id"]}
+    value = {"number": 1, "string": "text", "boolean": True}
+    row = {k: {n: value[t] for n, t in v[s].items()} for k, s in (("features", "feature_schema"), ("prediction", "prediction_schema"))}
+    drift_of = f"/v1/models/{m['id']}/versions/{v['id']}/drift?window=1h"
+
+    def with_key(k, path="/v1/predictions", events=(row,)):
+        """The status only: a key is never printed."""
+        read = path != "/v1/predictions"
+        return Browser().once("GET" if read else "POST", SITE + path, body=None if read else json.dumps(dict(mine, events=list(events))),
+                              headers={"X-Api-Key": k["key"], "Content-Type": "application/json"}).status
+
+    def listed():
+        r = b.api(keys)
+        if any(k["key"] in json.dumps(r) for k in made):
+            fail("the list holds a key")
+        return [(k["id"], k["scopes"], k["status"]) for k in r["api_keys"]]
+
+    # A key to send data: used, replaced (both work), the old one revoked.
+    made = []
+    start = listed()
+    if [(s, st) for _, s, st in start] != [(["ingest", "query:read"], "active")]:
+        fail(f"keys at the start: {start}")
+    made.append(b.api(keys, "POST", 201, {"scopes": ["ingest"]}))
+    got = with_key(made[0]), with_key(made[0], drift_of)
+    if got != (202, 403):
+        fail(f"a key to send data: {got[0]} for sending, {got[1]} for reading")
+    made.append(b.api(f"{keys}/{made[0]['id']}/rotate", "POST", 201))
+    with open(os.path.join(WORK, ".made-keys"), "w", encoding="utf-8") as f:
+        f.writelines(k["key"] + "\n" for k in made)
+    left = at(made[1]["revokes_previous_at"]) - datetime.now(timezone.utc)
+    if not timedelta(hours=23) < left <= timedelta(hours=24):
+        fail(f"the replaced key works for another {left}")
+    if [with_key(k) for k in made] != [202, 202]:
+        fail("the new or the replaced key does not work")
+    if listed() != [(made[1]["id"], ["ingest"], "active"), (made[0]["id"], ["ingest"], "rotating")] + start:
+        fail(f"keys after the replacement: {listed()}")
+    b.api(f"{keys}/{made[0]['id']}/rotate", "POST", 409)
+    b.api(f"{keys}/{made[0]['id']}", "DELETE", 204)
+    revoked = time.monotonic()
+    if listed()[1][2] != "revoked":
+        fail(f"keys after the revocation: {listed()}")
+
+    # A person: invited, not in before signing up, then in this workspace with the role given.
+    def people():
+        return [(u["email"], u["role"], u["status"]) for u in b.api(team)["users"]]
+
+    owner = [(USER, "owner", "active")]
+    if people() != owner:
+        fail(f"the team at the start: {people()}")
+    new = f"colleague-{os.urandom(4).hex()}@example.test"
+    p = b.api(f"{team}/invite", "POST", 201, {"email": new, "role": "viewer"})
+    b.api(f"{team}/invite", "POST", 409, {"email": new, "role": "admin"})
+    if people() != [(new, "viewer", "invited")] + owner:
+        fail(f"the team after the invitation: {people()}")
+    c = Browser()
+    password = register(c, new)
+    s = sign_in(c, new, password)
+    if (s["tenant_id"], s["role"]) != (me["tenant_id"], "viewer") or people() != [(new, "viewer", "active")] + owner:
+        fail(f"the invited person is {s['role']} of {'this' if s['tenant_id'] == me['tenant_id'] else 'another'} workspace; the team: {people()}")
+    sample(c)
+    c.api(keys, want=403)
+    c.api(team, want=403)
+    b.api(f"{team}/{p['id']}/role", "PATCH", body={"role": "ml_engineer"})
+    c = Browser()
+    if sign_in(c, new, password)["role"] != "ml_engineer":
+        fail("the new role is not there at the next sign-in")
+    if len(c.api(keys)["api_keys"]) != 3:
+        fail("an ML engineer does not see the keys")
+    c.api(keys, "POST", 403, {"scopes": ["ingest"]})
+    c.api(team, want=403)
+    owner_id = next(u["id"] for u in b.api(team)["users"] if u["email"] == USER)
+    b.api(f"{team}/{owner_id}", "DELETE", 409)
+    b.api(f"{team}/{p['id']}", "DELETE", 204)
+    if people() != owner or sign_in(Browser(), new, password)["tenant_id"] == me["tenant_id"]:
+        fail("the removed person is still in the team")
+
+    # As the page says: a revoked key stops within 5 minutes. No event is sent: 400 while the key is still known.
+    until(330 - (time.monotonic() - revoked), "the revoked key is refused", lambda: with_key(made[0], events=()) == 401)
+    if with_key(made[1]) != 202:
+        fail("the new key stopped with the old one")
+    print(f"a key sent data, was replaced and stopped {time.monotonic() - revoked:.0f} seconds after it was revoked; "
+          "an invited person joined, got another role and was removed")
+
+
 def full():
     b, _ = demo_user()
     m, v = sample(b)
@@ -428,4 +524,4 @@ def full():
 
 
 if __name__ == "__main__":
-    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, limits, full)}[sys.argv[1]]()
+    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, limits, settings, full)}[sys.argv[1]]()

@@ -1,0 +1,16 @@
+# Task 45 — Settings page (API keys and team)
+
+Source: `Downloads\FDDP_Next\SETTINGS_PAGE_SCOPE.md` (owner, 2026-12-25: "Yes, build it", S1–S7) and ADR-0037 (P1–P7). On the Settings page an owner or admin manages the keys with which a company's systems send data, and the owner manages the people. The whole way is proven in the workflow's `demo` job (`job:demo-settings`), where all parts run.
+
+| ID | Requirement | Check | Needs | Source |
+|---|---|---|---|---|
+| T45-01 | ADR-0037 records the decisions, the limits and the deployment order | `cmd:test -f docs/architecture/ADR-0037-settings-page.md && grep -q 'ADR-0037' docs/architecture/README.md`; `review` | — | P1–P7 |
+| T45-02 | The RBAC service lists keys and people: newest first, in pages, with their state; never a key or its hash, none of another workspace; keys for owner, admin and ML engineer, people for the owner only; reading is not audited | `go:apps/rbac-service:TestR45_*`; `go:apps/rbac-service:TestIntegration_R45_*` | PG | P2, P3 |
+| T45-03 | The gateway's route table, Envoy's routes and the contract agree, and both checks decide alike for every kind of person; the committed dashboard client is identical to a fresh generation | `go:apps/api-gateway:TestEnvoyConfig_*`; `go:apps/api-gateway:TestEnvoyRoutes_MatchTheRouteTable`; `go:apps/api-gateway:TestGatewayE2E_DecisionsMatchTheServices`; `job:schema-contracts`; `ts:apps/web-dashboard:src/test/generated-sync.test.ts::*` | PG TS KF RD DK | P2, P3 |
+| T45-04 | API keys: create, shown once and copied, an example without the key, replace, revoke; every state and refusal in plain words; an ML engineer only looks | `ts:apps/web-dashboard:src/lib/keys.test.ts::*`; `ts:apps/web-dashboard:src/components/Settings.test.tsx::*` | — | P2, P4, P5, P7 |
+| T45-05 | Team: invite with a role, change it, remove; no e-mail is sent and the page says so; the last owner stays; only the owner has access | `ts:apps/web-dashboard:src/lib/team.test.ts::*`; `ts:apps/web-dashboard:src/components/Settings.test.tsx::*` | — | P3, P6, P7 |
+| T45-06 | Settings is shown only to those who may read it; the dashboard reaches the API through the listed generated operations only | `ts:apps/web-dashboard:src/components/Shell.test.tsx::*`; `ts:apps/web-dashboard:src/test/source-guards.test.ts::*` | — | P1, P7; ADR-0004 |
+| T45-07 | Through the real gateway and sign-in: a new key sends data and cannot read results; replaced, both keys work; revoked, it is refused within 5 minutes and the new one goes on; an invited person registers and is in this workspace with the role given, gets another role, is removed and is no longer in it; the last owner cannot be removed | `job:demo-settings` | DK | P2–P7 |
+| T45-08 | No key made on the page is in any log | `job:demo-no-keys` | DK | P2, P4 |
+| T45-09 | Every existing suite still passes; the READMEs describe Task 45 | `job:go-all-modules`; `job:go-hygiene`; `job:web-dashboard`; `job:gateway-e2e`; `cmd:for f in README.md apps/rbac-service/README.md apps/api-gateway/README.md apps/web-dashboard/README.md packages/schema-contracts/README.md; do grep -q 'Task 45' "$f" \|\| exit 1; done` | PG TS KF S3 RD DK | — |
+| T45-10 | The owner approves Task 45 completion | `review` | — | — |

@@ -95,12 +95,13 @@ def password_values(repo: str, harness: str, out: str) -> list[tuple[str, str]]:
         with open(xkeys, encoding="utf-8") as fh:
             for i, k in enumerate(x.strip() for x in fh if x.strip()):
                 values.append((f"T018_ALERTS_SECRET_{i + 1}", k))
-    # Task 41: the keys the demo generated on this machine.
-    dkeys = os.path.join(out, "work", "demo", ".keys")
-    if os.path.isfile(dkeys):
-        with open(dkeys, encoding="utf-8") as fh:
-            for i, k in enumerate(x.strip() for x in fh if x.strip()):
-                values.append((f"T018_DEMO_KEY_{i + 1}", k))
+    # Task 41: the keys the demo generated on this machine; Task 45: those its test made on the Settings page.
+    for name, label in ((".keys", "T018_DEMO_KEY"), (".made-keys", "T018_DEMO_MADE_KEY")):
+        dkeys = os.path.join(out, "work", "demo", name)
+        if os.path.isfile(dkeys):
+            with open(dkeys, encoding="utf-8") as fh:
+                for i, k in enumerate(x.strip() for x in fh if x.strip()):
+                    values.append((f"{label}_{i + 1}", k))
     # Task 25: the run's assertion key (kid:base64); the base64 part is the secret.
     akey_file = os.path.join(out, "work", ".assertion-key")
     if os.path.isfile(akey_file):
