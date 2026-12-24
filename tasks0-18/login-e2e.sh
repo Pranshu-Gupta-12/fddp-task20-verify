@@ -196,7 +196,9 @@ wait_for 30 "auth service healthy, browser login on" bash -c "curl -sf http://12
 wait_for 20 "static server serving the dashboard" curl -sf http://127.0.0.1:18287/
 gw_render_envoy "$R" "$PY" "$W/envoy-login.json" 18200 18290 model-registry-service=18281 query-service=18284 baseline-service=18283 alert-rule-service=18285 web-dashboard=18287 \
   || fail "render envoy config"
-gw_start_envoy "$ENVOY_NAME" "$W/envoy-login.json" || fail "envoy --mode validate / start"
+# Task 39E: the page may also connect to the upload storage (the dev stack's).
+UPLOAD_ORIGIN=http://localhost:9000
+gw_start_envoy "$ENVOY_NAME" "$W/envoy-login.json" -e UPLOAD_STORAGE_ORIGIN="$UPLOAD_ORIGIN" || fail "envoy --mode validate / start"
 ok "envoy config validated by envoy --mode validate ($ENVOY_IMAGE)"
 wait_for 60 "gateway serving the dashboard page" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' $ORIGIN/)\" = 200 ]"
 
@@ -206,7 +208,7 @@ set +e
    LOGIN_E2E_ADMIN_PASSWORD="$KC_ADMIN_PW" LOGIN_E2E_TENANT="$TENANT" \
    LOGIN_E2E_USERS="viewer=alice:$PW_VIEWER,ml_engineer=bob:$PW_ML,logout=dave:$PW_LOGOUT,norole=carol:$PW_NOROLE" \
    LOGIN_E2E_TSDB_DSN="postgres://fddp_dev:fddp_dev_local_only@localhost:5433/fddp_metrics?sslmode=disable" \
-   LOGIN_E2E_FRESH=10s LOGIN_E2E_IDLE=20s LOGIN_E2E_AUTH_LOG="$W/logs/auth-service.log" LOGIN_E2E_SECRETS_OUT="$SECRETS" \
+   LOGIN_E2E_UPLOAD_ORIGIN="$UPLOAD_ORIGIN" LOGIN_E2E_FRESH=10s LOGIN_E2E_IDLE=20s LOGIN_E2E_AUTH_LOG="$W/logs/auth-service.log" LOGIN_E2E_SECRETS_OUT="$SECRETS" \
    go test -count=1 -p 1 -json -run 'TestLoginE2E' ./... > "$W/login.json")
 rc=$?
 set -e

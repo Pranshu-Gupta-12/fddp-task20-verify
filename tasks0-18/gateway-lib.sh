@@ -42,11 +42,12 @@ print(f'envoy config rendered from envoy.yaml: listener 127.0.0.1:{listen}, auth
 PYEOF
 }
 
-gw_start_envoy() {  # gw_start_envoy <container-name> <config.json>
-  docker rm -f "$1" >/dev/null 2>&1 || true
-  chmod 644 "$2"
-  docker run --rm --network host -v "$2:/etc/envoy/gw.json:ro" "$ENVOY_IMAGE" envoy --mode validate -c /etc/envoy/gw.json || return 1
-  docker run -d --name "$1" --network host -v "$2:/etc/envoy/gw.json:ro" "$ENVOY_IMAGE" \
+gw_start_envoy() {  # gw_start_envoy <container-name> <config.json> [docker run arguments...]
+  local name="$1" cfg="$2"; shift 2
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  chmod 644 "$cfg"
+  docker run --rm --network host "$@" -v "$cfg:/etc/envoy/gw.json:ro" "$ENVOY_IMAGE" envoy --mode validate -c /etc/envoy/gw.json || return 1
+  docker run -d --name "$name" --network host "$@" -v "$cfg:/etc/envoy/gw.json:ro" "$ENVOY_IMAGE" \
     envoy -c /etc/envoy/gw.json --log-level warn >/dev/null
 }
 

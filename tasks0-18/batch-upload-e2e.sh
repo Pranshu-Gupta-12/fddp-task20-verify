@@ -8,6 +8,8 @@
 #      CSV and Parquet (written by pyarrow), exact counts, refusals; when the suite asks, the worker is
 #      killed with SIGKILL in the middle of a 200000-row file and started again;
 #   4. reads the raw archive: every good row is there, by distinct event id; the uploads are deleted;
+#      Task 39E (ADR-0033): then TestModelsPageE2E, the Models page's calls by a signed-in person, with
+#      the model registry, the baseline service and the baseline statistics worker;
 #   5. stops everything and proves that no log holds a key, a link signature or a data value.
 # Every check prints "OK ..." or exits non-zero with the reason. Keys are never printed.
 set -euo pipefail
@@ -77,10 +79,10 @@ EOF_PY
 
 # ---- 1. build ----
 gw_build "$R" "$W/bin" || fail "build the auth service and the harness tools"
-for m in apps/ingestion-service apps/billing-service workers/archival-worker; do
+for m in apps/ingestion-service apps/billing-service workers/archival-worker apps/model-registry-service apps/baseline-service; do
   (cd "$R/$m" && go build -o "$W/bin/$(basename "$m")" .) || fail "go build $m"
 done
-ok "built the auth service, the OIDC stub, ingestion, the archival worker and the billing service"
+ok "built the auth service, the OIDC stub, ingestion, the archival worker, the billing service, the model registry and the baseline service"
 
 # ---- 2. issuer, services, auth service, Envoy ----
 q "UPDATE batch_upload_jobs SET status = 'failed', error_code = 'test_cleanup', finished_at = now() WHERE status IN ('pending', 'running')" >/dev/null
@@ -90,6 +92,7 @@ wait_for 20 "OIDC stub serving discovery" curl -sf "$ISS/.well-known/openid-conf
 S3ENV=(S3_ENDPOINT=http://localhost:9000 S3_ACCESS_KEY_ID=fddp_dev S3_SECRET_ACCESS_KEY=fddp_dev_local_only)
 env "${S3ENV[@]}" POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp REDIS_ADDR=localhost:6379 REDIS_PASSWORD=fddp_dev_local_only \
     PORT=18692 POSTGRES_USER=fddp_ingestion POSTGRES_PASSWORD=fddp_ingestion_local_only BATCH_UPLOAD_ENABLED=true BATCH_UPLOAD_LINK_TTL=1m \
+    OIDC_ISSUER_URL="$ISS" OIDC_CLIENT_ID=fddp-batch-e2e \
     "$W/bin/ingestion-service" > logs/ingestion-service.log 2>&1 & PIDS+=($!)
 # the ingestion service creates the topic, so it starts first
 wait_for 60 "ingestion service listening" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18692/v1/none)\" != 000 ]"
@@ -110,11 +113,23 @@ env POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp USAGE_METER_POST
     USAGE_API_POSTGRES_PASSWORD=fddp_usage_local_only PORT=18693 OIDC_ISSUER_URL="$ISS" OIDC_CLIENT_ID=fddp-batch-e2e \
     "$W/bin/billing-service" > logs/billing-service.log 2>&1 & PIDS+=($!)
 wait_for 60 "billing service listening" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18693/v1/none)\" != 000 ]"
+# Task 39E: what the Models page needs besides, each as its own login.
+PAGE=(POSTGRES_HOST=localhost POSTGRES_PORT=5432 POSTGRES_DB=fddp REDIS_ADDR=localhost:6379 REDIS_PASSWORD=fddp_dev_local_only OIDC_ISSUER_URL="$ISS" OIDC_CLIENT_ID=fddp-batch-e2e)
+env "${PAGE[@]}" PORT=18694 POSTGRES_USER=fddp_registry POSTGRES_PASSWORD=fddp_registry_local_only \
+    "$W/bin/model-registry-service" > logs/model-registry-service.log 2>&1 & PIDS+=($!)
+env "${PAGE[@]}" PORT=18695 POSTGRES_USER=fddp_baseline POSTGRES_PASSWORD=fddp_baseline_local_only \
+    "$W/bin/baseline-service" > logs/baseline-service.log 2>&1 & PIDS+=($!)
+env ARCHIVE_S3_ENDPOINT=http://localhost:9000 ARCHIVE_S3_ACCESS_KEY_ID=fddp_dev ARCHIVE_S3_SECRET_ACCESS_KEY=fddp_dev_local_only ARCHIVE_BUCKET=fddp-raw-predictions \
+    POSTGRES_USER=fddp_baseline_stats POSTGRES_PASSWORD=fddp_baseline_stats_local_only POSTGRES_SSLMODE=disable STATS_POLL_INTERVAL=1s \
+    "$PY" -m baseline_stats_worker > logs/stats-worker.log 2>&1 & PIDS+=($!)
+for p in 18694 18695; do
+  wait_for 60 "service listening on $p" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$p/v1/none)\" != 000 ]"
+done
 # shellcheck disable=SC2046
 env $(gw_auth_env 18691 "$ISS" fddp-batch-e2e) RATE_LIMIT_TENANT_RPS=500 RATE_LIMIT_TENANT_BURST=1000 RATE_LIMIT_KEY_RPS=200 RATE_LIMIT_KEY_BURST=400 \
     "$W/bin/api-gateway" > logs/auth-service.log 2>&1 & PIDS+=($!)
 wait_for 30 "auth service healthy" curl -sf http://127.0.0.1:18691/healthz
-gw_render_envoy "$R" "$PY" "$W/envoy-batch.json" 18610 18691 ingestion-service=18692 billing-service=18693 || fail "render envoy config"
+gw_render_envoy "$R" "$PY" "$W/envoy-batch.json" 18610 18691 ingestion-service=18692 billing-service=18693 model-registry-service=18694 baseline-service=18695 || fail "render envoy config"
 gw_start_envoy "$ENVOY_NAME" "$W/envoy-batch.json" || fail "envoy --mode validate / start"
 ok "envoy config validated by envoy --mode validate ($ENVOY_IMAGE)"
 wait_for 60 "gateway answering (401 without a credential)" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18610/v1/usage)\" = 401 ]"
@@ -131,13 +146,15 @@ crash_worker() {
 crash_worker & PIDS+=($!)
 set +e
 (cd "$R/apps/api-gateway" && env BATCH_E2E_URL=http://127.0.0.1:18610 BATCH_E2E_MINT_URL="$ISS/mint" BATCH_E2E_AUD=fddp-batch-e2e BATCH_E2E_BLOCK=$BLOCK \
-   BATCH_E2E_SECRETS_OUT="$SECRETS" BATCH_E2E_DIR="$W/signals" go test -count=1 -p 1 -json -run 'TestBatchUploadE2E' ./... > "$W/batch.json")
+   BATCH_E2E_SECRETS_OUT="$SECRETS" BATCH_E2E_DIR="$W/signals" BATCH_E2E_PAGE_ORIGIN=http://127.0.0.1:18610 \
+   go test -count=1 -p 1 -json -run 'TestBatchUploadE2E|TestModelsPageE2E' ./... > "$W/batch.json")
 rc=$?
 set -e
 cat "$W/batch.json" >> "$OUTJSON"
 echo "batch-upload suite: PASS=$(grep -c '"Action":"pass","Package"[^}]*"Test"' "$W/batch.json") FAIL=$(grep -c '"Action":"fail","Package"[^}]*"Test"' "$W/batch.json") SKIP=$(grep -c '"Action":"skip","Package"[^}]*"Test"' "$W/batch.json")"
-grep -h '"Output":"    batch_upload_e2e_test.go' "$W/batch.json" | sed 's/.*"Output":"//; s/\\n"}$//' | grep -v -F -f "$SECRETS" | head -30 || true
+grep -hE '"Output":"    (batch_upload|models_page)_e2e_test.go' "$W/batch.json" | sed 's/.*"Output":"//; s/\\n"}$//' | grep -v -F -f "$SECRETS" | head -30 || true
 [ "$(grep -c '"Action":"pass","Package"[^}]*"Test":"TestBatchUploadE2E_FilesCrashAndIsolation"' "$W/batch.json")" = 1 ] || rc=1
+[ "$(grep -c '"Action":"pass","Package"[^}]*"Test":"TestModelsPageE2E_NormalDataFromAPerson"' "$W/batch.json")" = 1 ] || rc=1
 [ $rc = 0 ] || fail "batch-upload end-to-end suite"
 ok "batch-upload end-to-end suite passed (the worker was killed in the middle of a file)"
 
@@ -155,7 +172,7 @@ stop_services
 stop_envoy
 n=$(wc -l < "$SECRETS")
 [ "$n" -ge 9 ] || fail "the suite recorded only $n secrets"
-logs=(logs/auth-service.log logs/ingestion-service.log logs/worker-1.log logs/worker-2.log logs/archival-worker.log logs/billing-service.log logs/envoy.log logs/oidcstub.log)
+logs=(logs/auth-service.log logs/ingestion-service.log logs/worker-1.log logs/worker-2.log logs/archival-worker.log logs/billing-service.log logs/model-registry-service.log logs/baseline-service.log logs/stats-worker.log logs/envoy.log logs/oidcstub.log)
 for f in logs/auth-service.log logs/ingestion-service.log logs/worker-1.log logs/worker-2.log logs/billing-service.log logs/envoy.log; do [ -s "$f" ] || fail "missing log $f"; done
 hits=$( (grep -c -F -f "$SECRETS" "${logs[@]}" || true) | awk -F: '{s+=$2} END {print s+0}')
 [ "$hits" = 0 ] || fail "$hits log line(s) contain a key, a link signature or a data value from this run"
