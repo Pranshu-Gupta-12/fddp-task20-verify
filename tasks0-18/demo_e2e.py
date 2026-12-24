@@ -20,7 +20,7 @@ MAIL = "http://localhost:8025"
 KEYCLOAK = "http://keycloak.localhost:8180"
 USER, PASSWORD = "demo@fddp.localhost", "fddp_demo_local_only"  # as printed by the demo
 MODEL = "sample-card-fraud"
-REPAIRS = {"sample-late-payment": "pays_late", "sample-support-topic": "topic", "sample-house-price": "price"}  # Task 43
+REPAIRS = {MODEL: "is_fraud", "sample-late-payment": "pays_late", "sample-support-topic": "topic", "sample-house-price": "price"}  # Task 43
 WORK = os.environ["DEMO_WORK"]
 
 
@@ -241,7 +241,7 @@ def alert():
 
 
 def repair():
-    """Task 43: all three kinds of model, trained and compared by the real repair worker."""
+    """Task 43: the model with the alert, then all three kinds, trained and compared by the real repair worker."""
     b, _ = demo_user()
     today = datetime.now(timezone.utc).date()
     days = {"from": str(today - timedelta(days=29)), "to": str(today)}
@@ -262,8 +262,14 @@ def repair():
     start("sample-late-payment", want=409)
     b.api("/v1/training-setting", "PATCH", body={"enabled": True})
 
+    # From the open alert to a better model, as its Repair button does.
+    m, v = sample(b)
+    if [(x["model_id"], x["model_version_id"]) for x in b.api("/v1/alerts?status=new")["alerts"]] != [(m["id"], v["id"])]:
+        fail("the open alert does not lead to the sample model")
     done = {}
-    for name, job in {name: start(name, target=label) for name, label in REPAIRS.items()}.items():
+    jobs = {MODEL: finished(start(MODEL, target=REPAIRS[MODEL]))}  # alone: at most three may wait
+    jobs.update({name: start(name, target=label) for name, label in REPAIRS.items() if name != MODEL})
+    for name, job in jobs.items():
         r = done[name] = finished(job)
         if r["status"] != "completed" or r["result"]["best"] != "new_model":
             fail(f"{name}: {r['status']} {r.get('error_code')} {(r.get('result') or {}).get('best')}")
@@ -273,14 +279,14 @@ def repair():
             fail(f"{name}: called better with {measure} {new[measure]} against {now[measure]}")
         print(f"{name}: {measure} {now[measure]:.3f} now, {new[measure]:.3f} with the new model")
 
-    # The honest answers: when a wrong "yes" costs next to nothing, always saying yes wins; a day of data is not enough.
+    # The honest answers: when a wrong "yes" costs next to nothing, always saying yes wins; three days of data are not enough.
     none = finished(start("sample-late-payment", costs={"missed_yes": 100, "false_yes": 5}))
     if none["status"] != "completed" or none["result"]["best"] is not None:
         fail(f"no better model expected: {none['status']} {(none.get('result') or {}).get('best')}")
     b.api(f"/v1/repairs/{none['id']}/approve", "POST", 409, {"candidate": "new_model", "version_label": "v9"})
-    few = finished(start(MODEL))
+    few = finished(start(MODEL, **{"from": str(today - timedelta(days=2))}))
     if few.get("error_code") != "not_enough_days":
-        fail(f"{MODEL}: {few['status']} {few.get('error_code')}")
+        fail(f"three days of {MODEL}: {few['status']} {few.get('error_code')}")
 
     # A person decides: nothing to download before, a file and a new version after; a rejected one stays closed.
     r = done["sample-late-payment"]
