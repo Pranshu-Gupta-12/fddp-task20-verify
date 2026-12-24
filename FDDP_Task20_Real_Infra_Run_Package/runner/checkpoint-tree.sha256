@@ -420,7 +420,7 @@ be09affaf154f5f3a5d4cde352a9008e867f127c8f2845b11515c2a4d448190e  ./feature-drif
 e2a0a34672faeeb316a62aae2caceee75b88f79f98b7d64a79a8ca7cc581f68c  ./feature-drift-platform/docs/architecture/ADR-0032-accuracy-view-and-results-download.md
 fed2ae459cebb00d80f02754b41423716712d5601ab8c3f1c7dd36f14e9dde02  ./feature-drift-platform/docs/architecture/ADR-0033-models-page-and-person-uploads.md
 f02569de961de1f701af12486fce6102fe28423fd18db2ba5d6b3a203550b658  ./feature-drift-platform/docs/architecture/ADR-0034-one-command-local-demo.md
-aa60a547e8fe16a6d362b30c52e1d5a6c3e795658fb170ffdaa14d4322936524  ./feature-drift-platform/docs/architecture/ADR-0035-model-repair.md
+8a250f2c089d1c9506f50a0dd33d6bc86d50ddf3517d64e4ea7bcf074b95bd9d  ./feature-drift-platform/docs/architecture/ADR-0035-model-repair.md
 6fb617ea7b947edb3e13f709037011a14bc6ef5eb3c10ffa44993e0cc707e38e  ./feature-drift-platform/docs/architecture/Feature_Drift_Detection_Platform_EDD.md
 7a3ddc7b5d764044185a8cff639c421c1a0984ca577a0e35b6ca3e3269e57583  ./feature-drift-platform/docs/architecture/README.md
 de669186a1df202ff7ec4ba4c825fb4bc1d7456a34959d3007146c16cbdd193d  ./feature-drift-platform/docs/architecture/Task_19_Decision_Addendum.md
@@ -698,8 +698,8 @@ c5391128212cf0c7d083fddda3c38e4be5926a01e17bccf6d94fb78c87d5149a  ./feature-drif
 f6ab6b6953985cd5146e5b5b7ec9ad056afd60d171a08eea56a4ab03f3a44c54  ./feature-drift-platform/workers/baseline-stats-worker/tests/test_pointer.py
 f09b6e10959546709c244ad4df90d4edb28718b84ba3212968a4423b7ac4ed42  ./feature-drift-platform/workers/baseline-stats-worker/tests/test_rolling.py
 1e0bbdb19a83b77b8b9242687d2e2ec350ed6150e66548d73ed22e45ec8a6f80  ./feature-drift-platform/workers/baseline-stats-worker/tests/test_stats.py
-460b75bc5e87e6bd385f1dbc6ae6534c3814df59c1f154d74c29b6d250a28eb2  ./feature-drift-platform/workers/batch-worker/Dockerfile
-70612c4aaafe159699745ae281d5004334cd52bc66b1186d4fea430c76e731f1  ./feature-drift-platform/workers/batch-worker/README.md
+6c641640b83f6bd33e22f88382f356ec0e2fe44d6094fbbe69531a8722dca6e3  ./feature-drift-platform/workers/batch-worker/Dockerfile
+2996bd93e221ef802478d17012097b0d5df41dfa6a004fad9350f1d6e5645e22  ./feature-drift-platform/workers/batch-worker/README.md
 d54f57554f0ce8363e7cb63bfc186f44732e1c765279cddb6221c3934062efea  ./feature-drift-platform/workers/batch-worker/pyproject.toml
 e87c5335577b00c8245a2375a8265164cb371d62abd41e05d6e4a6697ea1e873  ./feature-drift-platform/workers/batch-worker/src/batch_worker/__init__.py
 c73ea77b8e366fbe10e8eb44a4446731e91580e4dcc86e5b7f4071a4f385f34e  ./feature-drift-platform/workers/batch-worker/src/batch_worker/__main__.py
@@ -713,7 +713,7 @@ eeeb8b7f46603d2dc03045bee519059891b0200115f52f1771573d43e6438721  ./feature-drif
 e8894f9f649f27a6df352efb3b8dd8f9608ded802d778ef82e01ba5a14fd1813  ./feature-drift-platform/workers/batch-worker/src/batch_worker/db.py
 924f8898b376dba0eb24547e22563196d957ce50006af090258aecb9a5ececd5  ./feature-drift-platform/workers/batch-worker/src/batch_worker/job.py
 1a45e7b6d6ef67b34a4b6459a1bb1c80029d890b54abba424ce0d78d39679b8e  ./feature-drift-platform/workers/batch-worker/src/batch_worker/model.py
-a406317209a262781be842718a8d1078e29810b550d31b88c9dd2e7b55897614  ./feature-drift-platform/workers/batch-worker/src/batch_worker/repair.py
+86daafa0a0ac56e323f69b44204a749ed06981fbd25319c94c599682948d7009  ./feature-drift-platform/workers/batch-worker/src/batch_worker/repair.py
 3af47168a36319d65a8ae887c7d10d4c86f6170ab556deff7dfdcfb3f9e9ce3f  ./feature-drift-platform/workers/batch-worker/src/batch_worker/repair_job.py
 948fb6eff7209741076e85cada56dc57d478e8bd696395f7b1961eb7f885816c  ./feature-drift-platform/workers/batch-worker/src/batch_worker/schedules.py
 91d748623cc9a18f3c5a66932c65dd95f06f6b435206831ec6388379c8e68968  ./feature-drift-platform/workers/batch-worker/src/batch_worker/windows.py
@@ -722,7 +722,7 @@ f6aa5779e4b58e81aaa2e2007f468f32799bdc403e8588d0430a9d85cf659791  ./feature-drif
 d6a043c09c02477c9c2e663b9fbdfeb8140751072df07f1060baaf0aff066c9c  ./feature-drift-platform/workers/batch-worker/tests/test_archive_job.py
 faefe674c6b75d789b3a493fbc091e8dd2138f04785c4e07c2cefdcf1998b061  ./feature-drift-platform/workers/batch-worker/tests/test_backfill.py
 badae4ab5a402ac7571b66f2e09b81cfa337912f06fa6c272b2f7eb75f79204e  ./feature-drift-platform/workers/batch-worker/tests/test_concept.py
-7d86de2cbb058c85de2ccb11d2f1e95c0b5dfdaffff101501e5463d23905c252  ./feature-drift-platform/workers/batch-worker/tests/test_repair.py
+60fd44139dee4698b10acc8ff0290e8851bbcc11b7e326a6acf8a940ba85e053  ./feature-drift-platform/workers/batch-worker/tests/test_repair.py
 2cdd286a45e1d38dbf9388b2ee52aa90260df6851794890aa2ac4ef991c29740  ./feature-drift-platform/workers/batch-worker/tests/test_repair_job.py
 74be6f5147465500983a1892ab5443867fb0ed735ce0fcdb283870b8ec4676e4  ./feature-drift-platform/workers/batch-worker/tests/test_windows_compute.py
 dd0d751d1c3dc2db376060485e9fc4c898ba2285fcc32e4fa890e3dff245f688  ./feature-drift-platform/workers/notification-dispatch-worker/Dockerfile

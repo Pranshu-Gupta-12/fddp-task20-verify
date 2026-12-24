@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r77 (2026-12-24):** the repair worker's model tool does not report its use to its maker (see `CHANGELOG_r77.md`). The verification kits are unchanged. The checkpoint tree is now 779 files.
+
 > **r76 (2026-12-24):** Task 43, model repair (see `CHANGELOG_r76.md`): a worker trains and tests a replacement for a model, a person approves it. Migration `0042`, eight API operations, a Repair page, three demo samples. The verification kits are unchanged. The checkpoint tree is now 779 files.
 
 > **r75 (2026-12-24):** the website's new look (see `CHANGELOG_r75.md`): page layout, colours, drop-downs and charts of the dashboard, and the sign-in page's style. No service, database or API change. The verification kits are unchanged. The checkpoint tree is now 761 files.
@@ -143,7 +145,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `3728ffd1bd2a34129527b604dc6efb106fb71a6361fa79d32a64bc2bf5df9bb3` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `ba2a4a0b5b85d953a69bcef558791d571df9394bd5799d04332fee20f4d09972` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 

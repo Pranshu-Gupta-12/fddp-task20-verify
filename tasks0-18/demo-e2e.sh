@@ -121,7 +121,9 @@ s = ort.InferenceSession(sys.stdin.buffer.read(), providers=["CPUExecutionProvid
 row = {i.name: np.array([["x"]], object) if "string" in i.type else np.ones((1, 1), np.float32) for i in s.get_inputs()}
 out = dict(zip([o.name for o in s.get_outputs()], s.run(None, row)))
 print("the downloaded model takes", sorted(row), "and answers", {k: v.tolist() for k, v in out.items()})
-sys.exit(0 if "answer" in out else 1)' < "$DEMO_WORK/model.onnx"
+sys.exit(0 if "answer" in out else 1)' < "$DEMO_WORK/model.onnx" || return 1
+  # r77: onnxruntime must not report its use; quick test #16 showed this line when it did.
+  if docker logs fddp-demo-repair-worker-1 2>&1 | grep telemetry_1ds; then echo "onnxruntime's usage reports are on"; return 1; fi
 }
 
 no_keys() {  # the generated keys are in no output of any part, in any of the starts
