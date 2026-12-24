@@ -1,6 +1,6 @@
 # fddp-quick-test: a QUICK CHECK, NOT AN ACCEPTANCE RUN.
 #
-# Runs one harness step (login-e2e, drift-export-e2e, rolling-regression-e2e, escalation-e2e, batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e or accounts-e2e) with only the setup it
+# Runs one harness step (gateway-e2e, login-e2e, drift-export-e2e, rolling-regression-e2e, escalation-e2e, batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e or accounts-e2e) with only the setup it
 # needs, against the same checkpoint as the full workflow, so a fix to that
 # step can be tried in minutes instead of a full run. It reuses
 # tasks0-18/run-acceptance.sh unchanged except for its ONLY_STEPS filter (unset
@@ -15,8 +15,8 @@ on:
       step:
         description: "Harness step to try"
         type: choice
-        options: [login-e2e, drift-export-e2e, rolling-regression-e2e, escalation-e2e, batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e, accounts-e2e]
-        default: batch-upload-e2e  # the newest task's step
+        options: [gateway-e2e, login-e2e, drift-export-e2e, rolling-regression-e2e, escalation-e2e, batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e, accounts-e2e]
+        default: gateway-e2e  # the step fixed last (Task 39E, r73)
 permissions:
   contents: read
 jobs:

@@ -18,7 +18,7 @@ nothing in the repository is changed. Use **disposable** machines and stacks onl
 
    | Input | SHA-256 |
    |---|---|
-   | `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `635436f5…20d4` |
+   | `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `d05ad7ca…f759` |
    | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299f…381d` |
    | `inputs/audit-real-infra-verification-kit.zip` | `786cf386…d5e5` |
 

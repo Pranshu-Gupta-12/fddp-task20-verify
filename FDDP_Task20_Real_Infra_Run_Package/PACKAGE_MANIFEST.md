@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r73 (2026-12-24):** Task 39E (see `CHANGELOG_r73.md`): the ingestion service recognises signed-in people also while uploads are off (Task 39E fix). The verification kits are unchanged. The checkpoint tree is now 718 files.
+
 > **r72 (2026-12-24):** Task 39E (see `CHANGELOG_r72.md`): Models page, uploads by signed-in people, separate Sign in and Create account (ADR-0033). The verification kits are unchanged. The checkpoint tree is now 718 files.
 
 > **r71 (2026-12-24):** Task 39D (see `CHANGELOG_r71.md`): the dashboard recognises a downloaded file under Node 22 as well (Task 39D fix). The verification kits are unchanged. The checkpoint tree is now 705 files.
@@ -135,7 +137,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `635436f51ea1c7ce40265b4ba7332de04bad798fe8a47e928fb5ddc5076b20d4` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `d05ad7ca3ccd194b17a43fcb3325b110444dde135582beaca82d930fe22ef759` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 
