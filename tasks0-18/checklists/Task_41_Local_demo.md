@@ -14,7 +14,7 @@ Source: `Downloads\FDDP_Next\LOCAL_DEMO_SCOPE.md` (owner, 2026-12-24: "Build lig
 | T41-08 | The drift chart shows a full day at once, computed by the real stream worker: no drift before the change, clear drift after it | `job:demo-drift`; `go:tools/local-dev-stack/demo/seeder:TestQueue_*` | DK | D5 |
 | T41-09 | Predictions keep arriving through the gateway and reach the chart | `job:demo-live`; `go:tools/local-dev-stack/demo/seeder:TestSite_*` | DK | D5 |
 | T41-10 | One open alert, and its e-mail in the demo's mailbox | `job:demo-alert` | DK | D5, D8 |
-| T41-11 | Create account works: the form, the confirmation e-mail, an empty workspace of one's own | `job:demo-create-account` | DK | L4 |
+| T41-11 | Create account works: the form, the confirmation e-mail, choosing a password after it, an empty workspace of one's own; signing in again works | `job:demo-create-account` | DK | L4 |
 | T41-12 | The light demo needs at most 3.5 GB of memory; disk and first-start time are measured | `job:demo-size` | DK | plan §4 |
 | T41-13 | Stopped and started again: same data, nothing written twice | `job:demo-stop`; `job:demo-second-start`; `job:demo-kept`; `job:demo-stop-again` | DK | D6 |
 | T41-14 | With everything on, 28 parts run and Accuracy has results; reprocess jobs, usage and the audit log answer | `job:demo-full-start`; `job:demo-full`; `job:demo-full-running`; `job:demo-stop-full` | DK | D2 |

@@ -241,9 +241,9 @@ def create_account():
     action = form_action(page, "registration")
     if not action:
         fail(f"Create account leads to {page.brief()}")
-    password = "Pw-" + os.urandom(12).hex()
-    page = b.go(action, {"email": new, "username": new, "firstName": "Vera", "lastName": "Visitor",
-                         "password": password, "password-confirm": password})
+    if 'type="password"' in page.body:
+        fail("the sign-up form asks for a password before the e-mail address is confirmed")
+    page = b.go(action, {"email": new, "username": new, "firstName": "Vera", "lastName": "Visitor"})
     if page.url.startswith(SITE):
         fail("a new person gets in before confirming the e-mail address")
     mail = until(60, "the confirmation e-mail", lambda: mails(new))[0]
@@ -251,15 +251,22 @@ def create_account():
     link = re.search(re.escape(KEYCLOAK) + r"/\S*action-token\S*", text)
     if not link:
         fail("the confirmation e-mail has no link to the demo's sign-in address")
+    # With e-mail verification on, Keycloak asks for the password only now.
     page = b.go(link.group(0))
-    proceed = re.search(r'href="([^"]*login-actions/[^"]*)"', page.body)
-    if not page.url.startswith(SITE) and proceed:  # Keycloak may ask once more
-        page = b.go(urllib.parse.urljoin(page.url, html.unescape(proceed.group(1))))
+    action = form_action(page, "required-action")
+    if not action or 'name="password-new"' not in page.body:
+        fail(f"the link in the e-mail leads to {page.brief()}, not to choosing a password")
+    password = "Pw-" + os.urandom(12).hex()
+    page = b.go(action, {"password-new": password, "password-confirm": password})
+    if page.url != SITE + "/":
+        fail(f"choosing a password ended with {page.brief()}")
     s = sign_in(b, new, password)
+    if sign_in(Browser(), new, password)["tenant_id"] != s["tenant_id"]:
+        fail("signing in again leads to another workspace")
     _, demo = demo_user()
     if s["role"] != "owner" or s["tenant_id"] == demo["tenant_id"] or b.api("/v1/models"):
         fail("the new person did not get an empty workspace of their own")
-    print("Create account: form, confirmation e-mail, an empty workspace of one's own")
+    print("Create account: form, confirmation e-mail, choosing a password, an empty workspace of one's own; signing in again works")
 
 
 def kept():
@@ -284,7 +291,7 @@ def full():
     acc = until(600, "Accuracy", lambda: [x for x in series(b, m, v, window="7d", resolution="1d", metric_type="accuracy")
                                           if x["computed_by"] == "batch" and x["points"]])
     values = [round(p["value"], 3) for x in acc for p in x["points"]]
-    if not all(0.8 < a < 1 for a in values):
+    if len(values) != 2 or not all(0.8 < a < 1 for a in values):  # the last two nights
         fail(f"accuracy {values}")
     b.api(f"/v1/models/{m['id']}/versions/{v['id']}/reprocess-jobs")
     b.api("/v1/usage")

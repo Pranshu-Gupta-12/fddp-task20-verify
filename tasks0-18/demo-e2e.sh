@@ -24,6 +24,7 @@ step() {  # step <id> <command...>
   printf '%s\t%s\n' "$id" "$rc" >> "$O/steps.tsv"
 }
 visit() { python3 -I "$HERE/demo_e2e.py" "$1"; }
+disk() { df -BM --output=used "$(docker info -f '{{.DockerRootDir}}')" | tail -n 1 | tr -dc 0-9; }
 parts() { docker ps -a --filter label=com.docker.compose.project=fddp-demo "$@"; }
 
 config() {  # valid, light and full; four ports, this computer only; what is built here is never looked for in a registry
@@ -42,6 +43,7 @@ sys.exit("want " + str(want) if got != want else "both build and image: " + str(
 
 up() {  # up <name> <limit in seconds> [options before "up"]: the command, until it says the demo is ready
   local name="$1" limit="$2" t0=$SECONDS log="$O/logs/$1-output.log"; shift 2
+  [ -s "$DEMO_WORK/disk.before" ] || disk > "$DEMO_WORK/disk.before"
   docker compose -f "$FILE" "$@" up > "$log" 2>&1 &
   local pid=$!; echo "$pid" > "$DEMO_WORK/up.pid"
   until grep -q 'The demo is ready' "$log"; do
@@ -56,6 +58,12 @@ up() {  # up <name> <limit in seconds> [options before "up"]: the command, until
 
 running() {  # running <n>: that many parts run, none is failing over and over, no port is open to others
   local n bad
+  if [ "$1" = "$FULL" ]; then  # the nightly batch runs once, then stops
+    for _ in $(seq 1 200); do  # not `docker wait`: it returns at once for a part that has not started yet
+      n=$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' fddp-demo-first-nightly-batch-1); case "$n" in exited*) break;; esac; sleep 3
+    done
+    echo "first nightly batch: $n"; [ "$n" = "exited 0" ] || return 1
+  fi
   n=$(parts --filter status=running -q | wc -l); parts --format '{{.Names}}\t{{.Status}}'
   echo "running: $n, want $1"
   bad=$(parts -q | xargs docker inspect -f '{{.Name}} {{.RestartCount}} {{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}' |
@@ -78,6 +86,8 @@ stop() {  # stop <name>: as Ctrl+C, then remove the containers; the data stays
 size() {  # what the light demo needs, measured after it has run for a while
   docker stats --no-stream --format '{{.Name}}\t{{.MemUsage}}' $(parts --filter status=running -q) > "$DEMO_WORK/stats.tsv"
   docker system df > "$DEMO_WORK/df.txt"
+  docker image ls --format '{{.Size}}\t{{.Repository}}:{{.Tag}}' | sort -t"$(printf '\t')" -k2 > "$DEMO_WORK/images.txt"
+  disk > "$DEMO_WORK/disk.after"
   python3 -I - "$DEMO_WORK" "$MEMORY_LIMIT_MB" <<'PY' | tee "$O/logs/demo-size.md"
 import re, sys
 work, limit = sys.argv[1], int(sys.argv[2])
@@ -90,10 +100,13 @@ for line in open(work + "/stats.tsv"):
 total = sum(r[0] for r in rows)
 print("# The light demo, measured on this machine\n")
 print(f"- first start, with every download and build: {int(open(work + '/first.seconds').read())} seconds")
+disk = [int(open(f"{work}/disk.{x}").read()) for x in ("before", "after")]
+print(f"- disk space it took, build cache included: {disk[1] - disk[0]} MB")
 print(f"- memory of its {len(rows)} running parts: {total:.0f} MB (limit {limit} MB)\n\n```")
 print(open(work + "/df.txt").read() + "```\n\n| Part | MB |\n|---|---|")
 for mb, name in sorted(rows, reverse=True):
     print(f"| {name} | {mb:.0f} |")
+print("\nImages (parts of an image may be shared):\n\n```\n" + open(work + "/images.txt").read() + "```")
 sys.exit(0 if len(rows) > 0 and total <= limit else 1)
 PY
 }
@@ -126,8 +139,8 @@ step demo-second-start   up second 900
 step demo-kept           visit kept
 step demo-stop-again     stop second
 step demo-full-start     up full 1500 --profile full
-step demo-full           visit full
 step demo-full-running   running "$FULL"
+step demo-full           visit full
 step demo-stop-full      stop full
 step demo-gone           gone
 step demo-no-keys        no_keys

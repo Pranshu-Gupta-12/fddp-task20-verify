@@ -36,3 +36,13 @@ The development stack's MinIO image had the second problem too; fixed as above. 
 ## Expected in the next run
 
 Quick test `demo-e2e`: 20 steps, 0 failed. Full run: 624 rows (607 + 17), 0 FAIL.
+
+## Test fix after quick test #15 (2026-12-24)
+
+The package is unchanged; only the harness changed. Quick test #15 (`9123b52`): 18 of 20 steps passed, among them sign-in, the chart, the alert e-mail, both restarts and removal. First start 331 s, second 40 s; 1,473 MB of memory for the 23 parts (limit 3,584 MB).
+
+- `demo-create-account` failed because of the test. With e-mail verification on, Keycloak 26.8.2 leaves the password out of the sign-up form and asks for it once the address is confirmed (its source: `RegistrationPassword`). The test sent a password with the form, then followed the "start again" link of the page that asks for one. It now does what a person does, and also signs in again from a new browser. No earlier test had this path: `accounts-e2e` runs with e-mail verification off.
+- `demo-full-running` counted 29 parts, not 28: the nightly batch, which runs once and stops, was still running. The step now waits for it and checks that it succeeded; `demo-full` then expects Accuracy for both nights.
+- `demo-size` also measures the disk space really used and lists the images.
+
+Rehearsed against the stand-in site, changed to answer like the real Keycloak: the old test fails there in the same way, the new one passes 8 of 8.
