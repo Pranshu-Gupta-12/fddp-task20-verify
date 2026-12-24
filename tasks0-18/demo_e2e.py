@@ -1,0 +1,296 @@
+"""demo_e2e.py <check> (Task 41): uses the running demo as a visitor's browser would.
+
+Only demo-e2e.sh calls it, against docker-compose.demo.yml on this machine. No
+browser is involved: pages are fetched and their forms filled in over HTTP,
+cookies kept by hand (some are Secure, which a browser accepts for localhost).
+Standard library only. Exit 0 when the check holds.
+"""
+import html
+import http.client
+import json
+import os
+import re
+import sys
+import time
+import urllib.parse
+from datetime import datetime, timedelta
+
+SITE = "http://localhost:8000"
+MAIL = "http://localhost:8025"
+KEYCLOAK = "http://keycloak.localhost:8180"
+USER, PASSWORD = "demo@fddp.localhost", "fddp_demo_local_only"  # as printed by the demo
+MODEL = "sample-card-fraud"
+WORK = os.environ["DEMO_WORK"]
+
+
+def fail(msg):
+    sys.exit("FAIL: " + msg)
+
+
+class Reply:
+    def __init__(self, url, status, headers, body):
+        self.url, self.status, self.headers, self.body = url, status, headers, body
+
+    def json(self):
+        return json.loads(self.body)
+
+    def brief(self):
+        title = re.search(r"(?s)<title>(.*?)</title>", self.body)
+        return f"{self.status} at {self.url.split('?')[0]}" + (f" ({title.group(1).strip()})" if title else "")
+
+
+class Browser:
+    """One visitor: cookies per site, redirects followed one by one."""
+
+    def __init__(self):
+        self.jar = {}
+
+    def once(self, method, url, form=None, body=None, headers=None):
+        u = urllib.parse.urlsplit(url)
+        if u.hostname != "localhost" and not u.hostname.endswith(".localhost"):
+            fail(f"the demo leads to another computer: {u.hostname}")
+        h = dict(headers or {}, Host=u.netloc)
+        cookies = self.jar.setdefault(u.netloc, {})
+        if cookies:
+            h["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
+        if form is not None:
+            body, h["Content-Type"] = urllib.parse.urlencode(form), "application/x-www-form-urlencoded"
+        c = http.client.HTTPConnection("127.0.0.1", u.port or 80, timeout=30)
+        try:
+            c.request(method, (u.path or "/") + ("?" + u.query if u.query else ""), body=body, headers=h)
+            r = c.getresponse()
+            for line in r.headers.get_all("Set-Cookie") or []:
+                pair, *attrs = [x.strip() for x in line.split(";")]
+                name, _, value = pair.partition("=")
+                if "max-age=0" in [a.lower() for a in attrs] or not value:
+                    cookies.pop(name, None)
+                else:
+                    cookies[name] = value
+            return Reply(url, r.status, r.headers, r.read().decode("utf-8", "replace"))
+        finally:
+            c.close()
+
+    def go(self, url, form=None):
+        r = self.once("POST" if form is not None else "GET", url, form=form)
+        for _ in range(15):
+            if r.status not in (301, 302, 303, 307):
+                return r
+            r = self.once("GET", urllib.parse.urljoin(r.url, r.headers["Location"]))
+        fail("too many redirects")
+
+    def api(self, path, method="GET", want=200):
+        r = self.once(method, SITE + path, headers={"Origin": SITE})
+        if r.status != want:
+            fail(f"{method} {path.split('?')[0]}: {r.status}, want {want}: {r.body[:200]}")
+        return r.json() if r.body else None
+
+
+def form_action(page, kind):
+    m = re.search(r'(?s)<form[^>]*\baction="([^"]*login-actions/' + kind + r'[^"]*)"', page.body)
+    return html.unescape(m.group(1)) if m else None
+
+
+def sign_in(b, user, password):
+    page = b.go(SITE + "/auth/login")
+    action = form_action(page, "authenticate")
+    if action:
+        if not page.url.startswith(KEYCLOAK + "/"):
+            fail(f"the sign-in form is at {page.url.split('?')[0]}")
+        page = b.go(action, {"username": user, "password": password, "credentialId": ""})
+    if page.url != SITE + "/" or page.status != 200:
+        fail(f"signing in ended with {page.brief()}")
+    s = b.once("GET", SITE + "/auth/session")
+    if s.status != 200:
+        fail(f"no session after signing in: {s.status}")
+    return s.json()
+
+
+def demo_user():
+    b = Browser()
+    return b, sign_in(b, USER, PASSWORD)
+
+
+def sample(b):
+    m = [x for x in b.api("/v1/models") if x["name"] == MODEL]
+    if len(m) != 1:
+        fail(f"{len(m)} models named {MODEL}")
+    v = b.api(f"/v1/models/{m[0]['id']}/versions")
+    v = v["versions"] if isinstance(v, dict) else v
+    if len(v) != 1:
+        fail(f"{len(v)} versions of {MODEL}")
+    return m[0], v[0]
+
+
+def series(b, m, v, **query):
+    s = b.api(f"/v1/models/{m['id']}/versions/{v['id']}/drift?" + urllib.parse.urlencode(query))
+    return s
+
+
+def points(b, m, v, feature, metric="psi", window="24h"):
+    s = series(b, m, v, window=window, feature_name=feature, metric_type=metric)
+    if len(s) != 1 or s[0]["computed_by"] != "stream":
+        fail(f"{feature} {metric}: {[(x['metric_type'], x['computed_by']) for x in s]}")
+    return sorted(s[0]["points"], key=lambda p: p["window_start"])
+
+
+def at(ts):
+    return datetime.fromisoformat(ts)
+
+
+def until(seconds, what, f):
+    end = time.monotonic() + seconds
+    while True:
+        r = f()
+        if r:
+            return r
+        if time.monotonic() > end:
+            fail(f"{what}: not within {seconds} seconds")
+        time.sleep(3)
+
+
+def mails(to):
+    r = Browser().once("GET", f"{MAIL}/api/v1/search?" + urllib.parse.urlencode({"query": f'to:"{to}"'}))
+    if r.status != 200:
+        fail(f"the mailbox answered {r.status}")
+    return r.json()["messages"]
+
+
+def remember(name, value=None):
+    """Keep a value from before the demo was stopped, to compare with after."""
+    path = os.path.join(WORK, name + ".json")
+    if value is None:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(value, f)
+
+
+# ---- the checks ----
+
+def signin():
+    b, s = demo_user()
+    if s.get("role") != "owner":
+        fail(f"the demo user's role is {s.get('role')!r}")
+    page = b.once("GET", SITE + "/")
+    if 'id="root"' not in page.body:
+        fail("the first page is not the dashboard")
+    wrong = Browser()
+    p = wrong.go(form_action(wrong.go(SITE + "/auth/login"), "authenticate"), {"username": USER, "password": "not-it", "credentialId": ""})
+    if p.url.startswith(SITE) or wrong.once("GET", SITE + "/auth/session").status == 200:
+        fail("a wrong password signs in")
+    print("the demo user signs in at", KEYCLOAK, "and owns the sample workspace; a wrong password does not")
+
+
+def model():
+    b, _ = demo_user()
+    m, v = sample(b)
+    if "invented" not in (m.get("description") or ""):
+        fail("the sample model does not say that its data is invented")
+    base = b.api(f"/v1/models/{m['id']}/versions/{v['id']}/baselines")["baselines"]
+    if [x["stats_status"] for x in base] != ["ready"]:
+        fail(f"baselines: {[(x['type'], x['stats_status']) for x in base]}")
+    print("one sample model, labelled as invented, with one ready baseline")
+
+
+def drift():
+    b, _ = demo_user()
+    m, v = sample(b)
+    p = points(b, m, v, "amount")
+    history = p[:1]  # the first day: full windows without a gap (live predictions follow after one)
+    for x in p[1:]:
+        if x["sample_count"] != 200 or at(x["window_start"]) - at(history[-1]["window_start"]) != timedelta(minutes=5):
+            break
+        history.append(x)
+    if len(history) < 270:
+        fail(f"{len(p)} points, the first {len(history)} full and without a gap")
+    before, after = [x["value"] for x in history[:190]], [x["value"] for x in history[-40:]]
+    if max(before) >= 0.2 or min(after) <= 0.2:
+        fail(f"amount: at most {max(before):.3f} before the change, at least {min(after):.3f} after it")
+    steady = [x["value"] for x in points(b, m, v, "account_age_days")]
+    if sum(steady) / len(steady) >= 0.1:
+        fail("the feature that never changes drifts")
+    remember("drift", {"points": len(history), "last": history[-1]})
+    print(f"amount: {len(history)} points, at most {max(before):.3f} before and at least {min(after):.3f} after the change")
+
+
+def live():
+    b, _ = demo_user()
+    m, v = sample(b)
+    newest = points(b, m, v, "amount")[-1]["window_end"]
+    p = until(900, "a new point on the chart",
+              lambda: next((x for x in points(b, m, v, "amount") if x["window_end"] > newest), None))
+    if p["sample_count"] < 20 or p["value"] <= 0.2:
+        fail(f"the new point: {p}")
+    print(f"live predictions reach the chart: a new point with {p['sample_count']} predictions, value {p['value']:.3f}")
+
+
+def alert():
+    b, _ = demo_user()
+    m, _ = sample(b)
+    got = b.api(f"/v1/alerts?model_id={m['id']}")["alerts"]
+    if len(got) != 1 or got[0]["feature_name"] != "amount" or got[0]["status"] == "resolved":
+        fail(f"alerts: {[(x['feature_name'], x['status']) for x in got]}")
+    until(180, "the alert's e-mail", lambda: any(got[0]["id"] in x["Subject"] for x in mails(USER)))
+    remember("alert", got[0]["id"])
+    print("one open alert on amount, and its e-mail is in the mailbox")
+
+
+def create_account():
+    b, new = Browser(), f"visitor-{os.urandom(4).hex()}@example.test"
+    page = b.go(SITE + "/auth/register")
+    action = form_action(page, "registration")
+    if not action:
+        fail(f"Create account leads to {page.brief()}")
+    password = "Pw-" + os.urandom(12).hex()
+    page = b.go(action, {"email": new, "username": new, "firstName": "Vera", "lastName": "Visitor",
+                         "password": password, "password-confirm": password})
+    if page.url.startswith(SITE):
+        fail("a new person gets in before confirming the e-mail address")
+    mail = until(60, "the confirmation e-mail", lambda: mails(new))[0]
+    text = b.once("GET", f"{MAIL}/api/v1/message/{mail['ID']}").json()["Text"]
+    link = re.search(re.escape(KEYCLOAK) + r"/\S*action-token\S*", text)
+    if not link:
+        fail("the confirmation e-mail has no link to the demo's sign-in address")
+    page = b.go(link.group(0))
+    proceed = re.search(r'href="([^"]*login-actions/[^"]*)"', page.body)
+    if not page.url.startswith(SITE) and proceed:  # Keycloak may ask once more
+        page = b.go(urllib.parse.urljoin(page.url, html.unescape(proceed.group(1))))
+    s = sign_in(b, new, password)
+    _, demo = demo_user()
+    if s["role"] != "owner" or s["tenant_id"] == demo["tenant_id"] or b.api("/v1/models"):
+        fail("the new person did not get an empty workspace of their own")
+    print("Create account: form, confirmation e-mail, an empty workspace of one's own")
+
+
+def kept():
+    b, _ = demo_user()
+    m, v = sample(b)
+    was = remember("drift")
+    now = {x["window_start"]: x for x in points(b, m, v, "amount", window="7d")}
+    if now.get(was["last"]["window_start"]) != was["last"]:
+        fail("the first day's last point is not the same after a restart")
+    full = [x for x in now.values() if x["sample_count"] == 200 and x["window_start"] <= was["last"]["window_start"]]
+    if len(full) < was["points"]:
+        fail(f"{len(full)} of {was['points']} points left")
+    ids = [x["id"] for x in b.api(f"/v1/alerts?model_id={m['id']}")["alerts"]]
+    if ids != [remember("alert")]:
+        fail(f"{len(ids)} alerts after a restart")
+    print("after stopping and starting again: the same charts and the same single alert, nothing written twice")
+
+
+def full():
+    b, _ = demo_user()
+    m, v = sample(b)
+    acc = until(600, "Accuracy", lambda: [x for x in series(b, m, v, window="7d", resolution="1d", metric_type="accuracy")
+                                          if x["computed_by"] == "batch" and x["points"]])
+    values = [round(p["value"], 3) for x in acc for p in x["points"]]
+    if not all(0.8 < a < 1 for a in values):
+        fail(f"accuracy {values}")
+    b.api(f"/v1/models/{m['id']}/versions/{v['id']}/reprocess-jobs")
+    b.api("/v1/usage")
+    b.api("/v1/audit-log")
+    print(f"with everything on: accuracy {values}; reprocess jobs, usage and the audit log answer")
+
+
+if __name__ == "__main__":
+    {f.__name__: f for f in (signin, model, drift, live, alert, create_account, kept, full)}[sys.argv[1]]()

@@ -53,7 +53,8 @@ go_env() {
 unset POSTGRES_HOST POSTGRES_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD TIMESCALE_HOST TIMESCALE_PORT TIMESCALE_DB \
       TIMESCALE_USER TIMESCALE_PASSWORD REDIS_PASSWORD REDIS_PORT KAFKA_PORT MINIO_ROOT_USER MINIO_ROOT_PASSWORD MINIO_API_PORT MINIO_CONSOLE_PORT
 PG() { PGPASSWORD=fddp_dev_local_only psql -X -q -v ON_ERROR_STOP=1 -h localhost -U fddp_dev "$@"; }
-go_modules() { (cd "$R" && find apps workers packages sdks -maxdepth 2 -name go.mod 2>/dev/null | xargs -n1 dirname | sort); }
+# Task 41: the demo's seeder is the one Go module outside those directories.
+go_modules() { (cd "$R" && find apps workers packages sdks tools/local-dev-stack/demo -maxdepth 2 -name go.mod 2>/dev/null | xargs -n1 dirname | sort); }
 module_env() {  # per-module overrides, as in 06_regression
   case "$1" in
     packages/auth-middleware)
@@ -201,7 +202,7 @@ go_all() {
   done
   return $rc
 }
-mkdir -p "$O/go/apps" "$O/go/workers" "$O/go/packages" "$O/go/sdks"
+mkdir -p "$O/go/apps" "$O/go/workers" "$O/go/packages" "$O/go/sdks" "$O/go/tools/local-dev-stack/demo"
 step go-all-modules go_all
 
 go_hygiene() {
