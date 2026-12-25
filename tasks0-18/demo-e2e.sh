@@ -27,18 +27,26 @@ visit() { python3 -I "$HERE/demo_e2e.py" "$1"; }
 disk() { df -BM --output=used "$(docker info -f '{{.DockerRootDir}}')" | tail -n 1 | tr -dc 0-9; }
 parts() { docker ps -a --filter label=com.docker.compose.project=fddp-demo "$@"; }
 
-config() {  # valid, light and full; four ports, this computer only; what is built here is never looked for in a registry
+config() {  # valid, light and full; four ports, this computer only; what is built here is never looked for in a
+            # registry; the gateway starts after the services it forwards to, and "ready" waits for them
   docker compose version
   docker compose -f "$FILE" config -q && docker compose -f "$FILE" --profile full config -q &&
   docker compose -f "$FILE" --profile full --profile operator config --format json | python3 -I -c '
-import json, sys
+import json, re, sys
 s = json.load(sys.stdin)["services"]
 got = sorted((int(p["published"]), p.get("host_ip")) for x in s.values() for p in x.get("ports") or [])
 print("published:", got)
 want = [(n, "127.0.0.1") for n in (8000, 8025, 8180, 9000)]
 both = [n for n, x in s.items() if x.get("build") and x.get("image")]
 print("built here:", sum(1 for x in s.values() if x.get("build")), "of", len(s))
-sys.exit("want " + str(want) if got != want else "both build and image: " + str(both) if both else 0)'
+behind = {a: p for a, p in re.findall(r"socket_address: \{address: ([a-z-]+), port_value: (\d+)\}", open("apps/api-gateway/envoy/envoy.yaml").read())
+          if not s[a].get("profiles")}  # those of --profile full have no page
+early = sorted(set(behind) - set(s["envoy"]["depends_on"]))
+asked = sorted(s["demo"]["environment"].get("DEMO_SERVICES", "").split())
+print("behind the gateway:", ", ".join(sorted(behind)))
+sys.exit("want " + str(want) if got != want else "both build and image: " + str(both) if both else
+         "the gateway may start before: " + str(early) if early or len(behind) < 8 else
+         "ready does not wait for exactly the services behind the gateway: " + str(asked) if asked != sorted(a + ":" + p for a, p in behind.items()) else 0)'
 }
 
 up() {  # up <name> <limit in seconds> [options before "up"]: the command, until it says the demo is ready
