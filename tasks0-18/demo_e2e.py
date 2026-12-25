@@ -543,8 +543,76 @@ def library():
           f"which the site took in {got['sent']:.1f} seconds at its speed limit; a file: 2 rows accepted, 1 rejected")
 
 
+def operator(*args, want=0):
+    """The operator's command, as the README gives it (Task 40): what it printed."""
+    r = subprocess.run(["docker", "compose", "-f", "tools/local-dev-stack/docker-compose.demo.yml", "run", "--rm", "-T", "workspace", *args],
+                       capture_output=True, text=True, timeout=900)
+    if r.returncode != want:
+        fail(f"workspace {' '.join(args)} ended with {r.returncode}, want {want}: {(r.stdout + r.stderr)[-1500:]}")
+    return r.stdout + r.stderr
+
+
+def checked(out, tenant):
+    """Status, people and predictions of one workspace, as `check` shows them."""
+    row = [x.split() for x in out.splitlines() if x.startswith(tenant)]
+    if len(row) != 1:
+        fail(f"the workspace is shown {len(row)} times")
+    return row[0][1], int(row[0][2]), int(row[0][3])
+
+
+def workspace():
+    """Task 40: the operator suspends and resumes a new person's own workspace; the demo's is not touched."""
+    b, new = Browser(), f"workspace-{os.urandom(4).hex()}@example.test"
+    password = register(b, new)
+    mine = sign_in(b, new, password)["tenant_id"]
+    demo, me = demo_user()
+    key = b.api("/v1/api-keys", "POST", 201, {"scopes": ["ingest"]})["key"]
+    with open(os.path.join(WORK, ".made-keys"), "a", encoding="utf-8") as f:
+        f.write(key + "\n")
+
+    def answers():
+        """For the person, and for the key: nothing is sent, so 400 means that the key is accepted."""
+        return (b.once("GET", SITE + "/v1/tenant").status,
+                Browser().once("POST", SITE + "/v1/predictions", body="{}", headers={"X-Api-Key": key, "Content-Type": "application/json"}).status)
+
+    if answers() != (200, 400):
+        fail(f"before: {answers()}")
+    every = operator("check")
+    if checked(every, mine) != ("active", 1, 0) or checked(every, me["tenant_id"])[:2] != ("active", 1):
+        fail(f"check: {checked(every, mine)}, the demo's {checked(every, me['tenant_id'])}")
+    operator("suspend", "00000000-0000-4000-8000-000000000000", want=1)
+
+    if " is suspended. " not in operator("suspend", mine):
+        fail("the command does not say that the workspace is suspended")
+    t = time.monotonic()
+    until(40, "the person and the key are refused", lambda: answers() == (401, 401))
+    refused = time.monotonic() - t
+    one = operator("check", mine)
+    if checked(one, mine) != ("suspended", 1, 0) or me["tenant_id"] in one:
+        fail(f"check of the suspended workspace: {checked(one, mine)}")
+    c = Browser()
+    page = c.go(form_action(c.go(SITE + "/auth/login"), "authenticate"), {"username": new, "password": password, "credentialId": ""})
+    if page.url != SITE + "/?signin=no-access" or c.once("GET", SITE + "/auth/session").status == 200:
+        fail(f"signing in to the suspended workspace ended with {page.brief()}")
+    demo.api("/v1/tenant")
+
+    if " is active. " not in operator("resume", mine) or "already active" not in operator("resume", mine):
+        fail("the command does not say that the workspace is active")
+    until(40, "the key is accepted again", lambda: answers()[1] == 400)
+    c = Browser()
+    if sign_in(c, new, password)["tenant_id"] != mine or c.api("/v1/tenant")["status"] != "active":
+        fail("the person is not back in the workspace")
+    log = subprocess.run(["docker", "exec", "fddp-demo-postgres-1", "psql", "-U", "fddp_dev", "-d", "fddp", "-tAc",
+                          f"SELECT action FROM audit_outbox WHERE tenant_id = '{mine}' AND resource_type = 'tenant' ORDER BY seq"],
+                         capture_output=True, text=True, timeout=60)
+    if log.stdout.split() != ["tenant.suspended", "tenant.resumed"]:
+        fail(f"activity log: {log.stdout.split()} {log.stderr[-300:]}")
+    print(f"a workspace was suspended (its person and its key refused after {refused:.0f} seconds, no sign-in, the demo's own untouched) "
+          "and resumed; both are in the activity log")
+
+
 def full():
-    b, _ = demo_user()
+    b, me = demo_user()
     m, v = sample(b)
     acc = until(600, "Accuracy", lambda: [x for x in series(b, m, v, window="7d", resolution="1d", metric_type="accuracy")
                                           if x["computed_by"] == "batch" and x["points"]])
@@ -552,10 +620,14 @@ def full():
     if len(values) != 2 or not all(0.8 < a < 1 for a in values):  # the last two nights
         fail(f"accuracy {values}")
     b.api(f"/v1/models/{m['id']}/versions/{v['id']}/reprocess-jobs")
-    b.api("/v1/usage")
+    before = until(120, "counted predictions", lambda: b.api("/v1/usage")["predictions_ingested"])
+    shown = checked(operator("check", me["tenant_id"]), me["tenant_id"])[2]  # Task 40
+    after = b.api("/v1/usage")["predictions_ingested"]
+    if not before <= shown <= after:
+        fail(f"the operator sees {shown} predictions this month, the usage page {before} to {after}")
     b.api("/v1/audit-log")
-    print(f"with everything on: accuracy {values}; reprocess jobs, usage and the audit log answer")
+    print(f"with everything on: accuracy {values}; {shown} predictions this month; reprocess jobs, usage and the audit log answer")
 
 
 if __name__ == "__main__":
-    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, limits, settings, library, full)}[sys.argv[1]]()
+    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, limits, settings, library, workspace, full)}[sys.argv[1]]()

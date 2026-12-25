@@ -30,7 +30,7 @@ parts() { docker ps -a --filter label=com.docker.compose.project=fddp-demo "$@";
 config() {  # valid, light and full; four ports, this computer only; what is built here is never looked for in a registry
   docker compose version
   docker compose -f "$FILE" config -q && docker compose -f "$FILE" --profile full config -q &&
-  docker compose -f "$FILE" --profile full config --format json | python3 -I -c '
+  docker compose -f "$FILE" --profile full --profile operator config --format json | python3 -I -c '
 import json, sys
 s = json.load(sys.stdin)["services"]
 got = sorted((int(p["published"]), p.get("host_ip")) for x in s.values() for p in x.get("ports") or [])
@@ -165,6 +165,7 @@ step demo-kept           visit kept
 step demo-limits         visit limits
 step demo-settings       visit settings
 step demo-library        library
+step demo-workspace      visit workspace
 step demo-stop-again     stop second
 step demo-full-start     up full 1500 --profile full
 step demo-full-running   running "$FULL"
