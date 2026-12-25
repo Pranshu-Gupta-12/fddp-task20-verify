@@ -48,7 +48,8 @@ for f in glob.glob(os.path.join(out, 'go', '**', '*.json'), recursive=True):
 py = defaultdict(dict)  # project -> "file::name" -> status
 # r8: one junit file per Python project.
 for jname, proj in (('junit.xml', 'packages/drift-engine'), ('stats-junit.xml', 'workers/baseline-stats-worker'),
-                    ('batch-junit.xml', 'workers/batch-worker')):  # Task 26
+                    ('batch-junit.xml', 'workers/batch-worker'),  # Task 26
+                    ('sdk-junit.xml', 'sdks/python-sdk')):  # Task 46
     jf = os.path.join(out, 'py', jname)
     if not os.path.isfile(jf):
         continue

@@ -10,6 +10,7 @@ import http.client
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -509,6 +510,39 @@ def settings():
           "an invited person joined, got another role and was removed")
 
 
+def library():
+    """Task 46: the installed Python library sends to a model of its own, with a key made as on the Settings page."""
+    b, _ = demo_user()
+    m = b.api("/v1/models", "POST", 201, {"name": f"library-{os.urandom(4).hex()}"})
+    v = b.api(f"/v1/models/{m['id']}/versions", "POST", 201, {
+        "version_label": "v1", "feature_schema": {"amount": "number", "shop": "string", "online": "boolean"}, "prediction_schema": {"is_fraud": "boolean"}})
+    key = b.api("/v1/api-keys", "POST", 201, {"scopes": ["ingest"]})
+    with open(os.path.join(WORK, ".made-keys"), "a", encoding="utf-8") as f:
+        f.write(key["key"] + "\n")
+    rows = os.path.join(WORK, "library.csv")
+    with open(rows, "w", encoding="utf-8") as f:
+        f.write("features.amount,features.shop,features.online,prediction.is_fraud,ground_truth.is_fraud\n"
+                "12.5,books,true,false,false\n99,toys,false,true,\na lot,toys,false,true,true\n")
+    program = os.path.join(os.path.dirname(os.path.abspath(__file__)), "library_demo.py")
+    r = subprocess.run([os.environ["LIBRARY_PYTHON"], "-I", program, SITE, m["id"], v["id"], rows],
+                       env=dict(os.environ, FDDP_API_KEY=key["key"]), capture_output=True, text=True, timeout=600)
+    if key["key"] in r.stdout + r.stderr:
+        fail("the program's output holds the key")
+    if r.returncode or r.stderr:
+        fail(f"the program ended with {r.returncode}: {r.stderr[-1500:]}")
+    got = json.loads(r.stdout)
+    want = {"receipts": 304, "problems": ["amount must be a number, not text", "online is missing"],
+            "file": [2, 1, ["Row 3: amount must be a number"]]}
+    if {k: got[k] for k in want} != want:
+        fail(f"{got}, want {want}")
+    # 300 at 50 a second after a burst of 100: the gateway's limit was reached, and waited for by the library alone.
+    if got["asked"] > 1 or got["sent"] < 3:
+        fail(f"300 in the background: {got['asked']:.2f} seconds to ask, {got['sent']:.1f} to send")
+    b.api(f"/v1/api-keys/{key['id']}", "DELETE", 204)
+    print(f"304 predictions sent, each with its own receipt; the program spent {got['asked'] * 1000:.0f} ms on 300 of them, "
+          f"which the site took in {got['sent']:.1f} seconds at its speed limit; a file: 2 rows accepted, 1 rejected")
+
+
 def full():
     b, _ = demo_user()
     m, v = sample(b)
@@ -524,4 +558,4 @@ def full():
 
 
 if __name__ == "__main__":
-    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, limits, settings, full)}[sys.argv[1]]()
+    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, limits, settings, library, full)}[sys.argv[1]]()

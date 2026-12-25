@@ -238,9 +238,8 @@ python_projects() {
   (cd "$R/workers/baseline-stats-worker" && ruff check --no-cache . && "$W/venv/bin/python" -m pytest -q -p no:cacheprovider --junitxml="$O/py/stats-junit.xml") || return 1
   # Task 26: the batch worker (its workflows run against Temporal in batch-e2e).
   (cd "$R/workers/batch-worker" && ruff check --no-cache . && "$W/venv/bin/python" -m pytest -q -p no:cacheprovider --junitxml="$O/py/batch-junit.xml") || return 1
-  # sdks/python-sdk: python.yml skips it while it has no pyproject/requirements (README only).
-  if [ -f "$R/sdks/python-sdk/pyproject.toml" ] || [ -f "$R/sdks/python-sdk/requirements.txt" ]; then echo "python-sdk has code: not handled"; return 1; fi
-  echo "sdks/python-sdk: no code yet (python.yml skips it the same way)"
+  # Task 46: the Python library; it has no dependency, so its tests run from its source.
+  (cd "$R/sdks/python-sdk" && ruff check --no-cache . && "$W/venv/bin/python" -m pytest -q -p no:cacheprovider --junitxml="$O/py/sdk-junit.xml") || return 1
 }
 step python-projects python_projects
 node_sdk() {  # node-sdk.yml skips while sdks/node-sdk has no package.json

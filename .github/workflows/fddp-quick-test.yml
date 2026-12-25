@@ -16,7 +16,7 @@ on:
         description: "Harness step to try"
         type: choice
         options: [demo-e2e, gateway-e2e, login-e2e, drift-export-e2e, rolling-regression-e2e, escalation-e2e, batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e, accounts-e2e]
-        default: demo-e2e  # the newest step (Task 41, r74; Task 43, r76: demo-repair; Task 44, r80: demo-limits; Task 45, r81: demo-settings)
+        default: demo-e2e  # the newest step (Task 41, r74; Task 43, r76: demo-repair; Task 44, r80: demo-limits; Task 45, r81: demo-settings; Task 46, r82: demo-library)
 permissions:
   contents: read
 jobs:

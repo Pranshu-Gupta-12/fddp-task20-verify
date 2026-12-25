@@ -126,6 +126,14 @@ sys.exit(0 if "answer" in out else 1)' < "$DEMO_WORK/model.onnx" || return 1
   if docker logs fddp-demo-repair-worker-1 2>&1 | grep telemetry_1ds; then echo "onnxruntime's usage reports are on"; return 1; fi
 }
 
+library() {  # Task 46: the Python library, installed as a customer does; it needs no other package
+  rm -rf "$DEMO_WORK/library" && mkdir "$DEMO_WORK/library" && cp -a sdks/python-sdk "$DEMO_WORK/library/source" &&
+  python3 -m venv "$DEMO_WORK/library/venv" && "$DEMO_WORK/library/venv/bin/pip" install -q --disable-pip-version-check "$DEMO_WORK/library/source" || return 1
+  local others; others=$("$DEMO_WORK/library/venv/bin/pip" list --disable-pip-version-check --format=freeze | grep -vE '^(pip|fddp)==')
+  if [ -n "$others" ]; then echo "also installed: $others"; return 1; fi
+  LIBRARY_PYTHON="$DEMO_WORK/library/venv/bin/python" visit library
+}
+
 no_keys() {  # the generated keys, and those made on the Settings page, are in no output of any part, in any of the starts
   [ "$(wc -l < "$DEMO_WORK/.keys")" = 5 ] || { echo "expected 5 keys"; return 1; }
   cat "$DEMO_WORK/.keys" "$DEMO_WORK/.made-keys" 2>/dev/null > "$DEMO_WORK/.all-keys"  # demo-settings fails when it makes none
@@ -156,6 +164,7 @@ step demo-second-start   up second 900
 step demo-kept           visit kept
 step demo-limits         visit limits
 step demo-settings       visit settings
+step demo-library        library
 step demo-stop-again     stop second
 step demo-full-start     up full 1500 --profile full
 step demo-full-running   running "$FULL"
