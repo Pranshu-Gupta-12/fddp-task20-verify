@@ -28,3 +28,7 @@ No migration, service login, permission, worker or page changes.
 ## Expected in the next run
 
 Quick test `demo-e2e`: 25 steps, 0 failed. Full run: 682 rows, 0 FAIL.
+
+## After quick test #20 (24 of 25 steps)
+
+`demo-workspace` failed after the workspace had been suspended and resumed: the test read a field `status` that `GET /v1/tenant` does not return (nor did it wait for each service's remembered status). Only the test changed (`demo_e2e.py`, `harness-workspace-test-fix.patch`); the package is the same. The practice run's stand-in now returns the real fields: it failed the same way before the fix and passes after it.

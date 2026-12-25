@@ -600,8 +600,11 @@ def workspace():
         fail("the command does not say that the workspace is active")
     until(40, "the key is accepted again", lambda: answers()[1] == 400)
     c = Browser()
-    if sign_in(c, new, password)["tenant_id"] != mine or c.api("/v1/tenant")["status"] != "active":
+    if sign_in(c, new, password)["tenant_id"] != mine:
         fail("the person is not back in the workspace")
+    until(40, "the person is allowed again", lambda: c.once("GET", SITE + "/v1/tenant").status == 200)  # each service remembers for itself
+    if c.api("/v1/tenant")["id"] != mine:
+        fail("the person sees another workspace")
     log = subprocess.run(["docker", "exec", "fddp-demo-postgres-1", "psql", "-U", "fddp_dev", "-d", "fddp", "-tAc",
                           f"SELECT action FROM audit_outbox WHERE tenant_id = '{mine}' AND resource_type = 'tenant' ORDER BY seq"],
                          capture_output=True, text=True, timeout=60)
