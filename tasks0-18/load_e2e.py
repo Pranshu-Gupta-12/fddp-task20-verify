@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I lea
 import demo_e2e as d
 
 WINDOW = 300  # seconds: the drift worker's window
-LIMIT = 100   # predictions a second per workspace: the gateway's default
+LIMIT = 400   # predictions a second per workspace: the gateway's default
 ACCEPTED = "202"
 
 # Runs in the repair worker's container, which can read the stored predictions.
@@ -161,10 +161,11 @@ def speed():
     r = finish(start("speed", d.remember("load"), "speed"), 900)
     r["stored_after"] = all_stored("speed", 900)
     r["accepted"] = sum(s["accepted"] for s in r["steps"])
+    r["tried"] = r["steps"][-1]["rate"]  # when even this one did not break, faster ones are unknown
     d.remember("load-speed", r)
     for s in r["steps"]:
         print(f"{s['rate']:.0f} a second: {s['accepted']} of {s['sent']} accepted, 99 of 100 within {s['p99_ms']} ms")
-    print(f"99 of 100 within {r['goal_ms']} ms up to {r['within_goal']:.0f} a second; it broke above {r['top']:.0f}; all {r['accepted']} accepted ones were stored {r['stored_after']:.0f} seconds later")
+    print(f"99 of 100 within {r['goal_ms']} ms up to {r['within_goal']:.0f} a second; it kept up at {r['top']:.0f} (fastest tried: {r['tried']:.0f}); all {r['accepted']} accepted ones were stored {r['stored_after']:.0f} seconds later")
     if r["top"] < LIMIT:
         d.fail(f"the platform does not take the {LIMIT} a second that one workspace may send")
 
@@ -175,7 +176,7 @@ def neighbour():
     busy, quiet = ([t for t in d.remember("load") if t["company"] == c] for c in ("busy", "quiet"))
     calm = "steady", "-rate", "20", "-for", "40s"
     alone = finish(start("alone", quiet, *calm), 120)
-    crowd = start("busy", busy, "steady", "-rate", "400", "-for", "44s")
+    crowd = start("busy", busy, "steady", "-rate", str(4 * LIMIT), "-for", "44s")
     time.sleep(2)
     beside = finish(start("beside", quiet, *calm), 120)
     crowd = finish(crowd, 120)
@@ -183,7 +184,7 @@ def neighbour():
     print(f"alone: {alone}\nbeside the busy one: {beside}\nthe busy one: {crowd}")
     if alone["accepted"] != alone["sent"] or beside["accepted"] != beside["sent"]:
         d.fail("the quiet company lost predictions")
-    fair = LIMIT * 44 + 200  # its limit, and the burst it may start with
+    fair = LIMIT * 44 + 2 * LIMIT  # its limit, and the burst it may start with
     if crowd["failed"] or not 0.7 * fair <= crowd["accepted"] <= 1.05 * fair:
         d.fail(f"the busy company got {crowd['accepted']} in, {crowd['failed']} failed; its limit allows about {fair}")
 
@@ -254,7 +255,7 @@ which ran the whole demo and the load test together.
 | Question | Answer |
 |---|---|
 | Up to which speed are 99 of 100 predictions accepted within {s['goal_ms']:.0f} ms? | {s['within_goal']:.0f} a second |
-| At which speed did it still keep up? | {s['top']:.0f} a second |
+| At which speed did it still keep up? | {s['top']:.0f} a second{', the fastest one tried' if s['top'] == s['tried'] else ''} |
 | How long until all {s['accepted']} predictions of this test were stored? | {s['stored_after']:.0f} seconds |
 | One company sends {n['busy']['rate']:.0f} a second, with a limit of {LIMIT}. What gets in? | {n['busy']['accepted'] / 44:.0f} a second |
 | What does another company notice? 99 of 100 within | {n['alone']['p99_ms']} ms before, {n['beside']['p99_ms']} ms then; nothing refused |

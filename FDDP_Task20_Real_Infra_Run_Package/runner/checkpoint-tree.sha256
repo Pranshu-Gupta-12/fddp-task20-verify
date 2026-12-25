@@ -13,7 +13,7 @@ bfbac72550d86aa0a1af16cfb422452a2eb364f620986186e6150caeceaaa9b7  ./feature-drif
 ce7f1b14a1d071cf59120f3cde16956bfeddbe758b612f6f5c2a94d508da4f62  ./feature-drift-platform/.markdownlint-cli2.jsonc
 6fb617ea7b947edb3e13f709037011a14bc6ef5eb3c10ffa44993e0cc707e38e  ./feature-drift-platform/Feature_Drift_Detection_Platform_EDD.md
 9cfd7bf9b418c2b8767dfca577841d8c657baf1197ca22747e6651f80227cfea  ./feature-drift-platform/Makefile
-03d6f3f8e84669cdb39547e925375009637dca9189cf516fb297859116ae3573  ./feature-drift-platform/README.md
+dc67cd4f356e3ecc2face6943c2dcc8f4144de3c65ebce3905339218768f9ddf  ./feature-drift-platform/README.md
 aa06aafb784a5c072e4c2997d4c3b6ec5737dbfddcd64baccb9c60c46c36b692  ./feature-drift-platform/apps/alert-rule-service/Dockerfile
 2fd7b24373f51be06fa1aed5074195297253dad8255a8e56c0aeb2396d64af46  ./feature-drift-platform/apps/alert-rule-service/README.md
 107b7b5aca63881a8c2a90e39aaa9c35de385819e0587b8f4010a8064f7b4177  ./feature-drift-platform/apps/alert-rule-service/alerts.go
@@ -42,7 +42,7 @@ c398d3599304771cfa35e6b5d7edc54f008775a321762017eb6b0a267c5483f2  ./feature-drif
 67e9bb422203270c1459e81a5f9b59985d743f5dae18b70ed56e29725073b28e  ./feature-drift-platform/apps/alert-rule-service/validation.go
 edcbb923f8a535a35fb309942e6867edbdd0879ad652607266051e3714e9c782  ./feature-drift-platform/apps/alert-rule-service/validation_test.go
 a5d380522ae61813e192765a2c86fac79e032a23b83d48fd18e2eed3cb565139  ./feature-drift-platform/apps/api-gateway/Dockerfile
-1a1d01dd52ac859e00f0b621f64e917435aab3743982b508f05bc588c881e270  ./feature-drift-platform/apps/api-gateway/README.md
+bf11893c13337b89901f212f0b309aec3bb5fb29f658a345393b431fe0c416bf  ./feature-drift-platform/apps/api-gateway/README.md
 c68322a26624f2233c0ce1bc5adfacf83d284614cdb12d99ed3d67839bb14a14  ./feature-drift-platform/apps/api-gateway/accounts.go
 46689b40b65d2b64b4cc88892fde31c14d7f0962bcd1a64d64325b873405ae18  ./feature-drift-platform/apps/api-gateway/accounts_e2e_test.go
 97f324c361aa62a486e5cceb40d40c5657f30384beed72d320d246cddb1efdd3  ./feature-drift-platform/apps/api-gateway/accounts_test.go
@@ -53,7 +53,7 @@ ce6c40f177e4d05e9e0ab12361c0fb62b9856175714d7b421c6e91160e3f8cf0  ./feature-drif
 6a6c6d0924723c3ba865dbcfb8df6f27d64129a57daa51d1bb151d6c7eb64c0d  ./feature-drift-platform/apps/api-gateway/batch_upload_e2e_test.go
 feac1de2b461e2534c71c2a69dae14f2928126256a9978d65072eac3fae08e21  ./feature-drift-platform/apps/api-gateway/check.go
 21e01878f46fd58ff17bf7fffba3d122e82297cbdc404cbc295acdcfdfca1817  ./feature-drift-platform/apps/api-gateway/check_test.go
-3ab81a12d9bb436fe2ba36032a4355e653264aae745ab6cc5654a73b56b65762  ./feature-drift-platform/apps/api-gateway/config.go
+0a80ba103fd45b4479b9ac2a9430064f9e3b8262842405ca4aaacb4ff637b6cd  ./feature-drift-platform/apps/api-gateway/config.go
 895f983020504be97573235d0092ec54b53bb9503383dd5d60d9e479be98ae34  ./feature-drift-platform/apps/api-gateway/driftexport_e2e_test.go
 a8460cdbb0a3f460ad94a49cb804e665641cc1204ee8ad3ee13993c44af9fab1  ./feature-drift-platform/apps/api-gateway/envoy/envoy.yaml
 9e8a2e4f757fa9825b5fb6ce8af6ec551b0ee657bc2d9b655c157a7daffd5fa3  ./feature-drift-platform/apps/api-gateway/envoy_config_test.go
@@ -68,7 +68,7 @@ a30ed3637d6f9529956f45f9f82101501f55a24ac1c02aa7a6a62f5731acd3f4  ./feature-drif
 7f1a5bc3dc50c02a834a9700f7e70119122b47094d24945a430aded0d8cd88d2  ./feature-drift-platform/apps/api-gateway/operator.go
 0888f20965eff1da4d82fe4e39601a7b66cc5232cb034d568f18459a2f359816  ./feature-drift-platform/apps/api-gateway/operator_test.go
 a90b7bc85229ce9210e486c2d4705f46fa231a7c0f10ce87928e2cc208e1cfbc  ./feature-drift-platform/apps/api-gateway/ratelimit.go
-a5db8d22b60d53b31aec3ff0b4544c64ce521ddc8e0602a2f6cc91db4c931b20  ./feature-drift-platform/apps/api-gateway/ratelimit_test.go
+63058deb963f6a74966839efc20ca26c564602c9a586479913cc19c7266d78b0  ./feature-drift-platform/apps/api-gateway/ratelimit_test.go
 f88f82a878c2c867609d175929761835ad1b9d2506fed981ac24ef649cf00904  ./feature-drift-platform/apps/api-gateway/routes.go
 2e76d95d07146cc1f5fed2957c00e97ac435610617c1f0c5c434f621e7ca98aa  ./feature-drift-platform/apps/api-gateway/routes_test.go
 20070aab933e8f4be85ca0c0a140b6f6a18f39ae0ea0af4340bf273d0df84213  ./feature-drift-platform/apps/api-gateway/session.go
@@ -430,7 +430,7 @@ afad40050361d73b5c824d60afb0df0a3f8366e87ca3f689cdc3b258f2703340  ./feature-drif
 117413bd7e19c02127d3f836c828f51eaba335d5a985464ae98d65397159fbc2  ./feature-drift-platform/docs/architecture/ADR-0010-baseline-stats-worker.md
 2e29263a745778430b0476ab2a986303576b30c4615bbfd196b448e381e9b7d5  ./feature-drift-platform/docs/architecture/ADR-0011-slack-pagerduty-channels.md
 1f403826fad3d3fcb5b4ba1f9ee3a2b726b760a49752789dcbc07699d49930e1  ./feature-drift-platform/docs/architecture/ADR-0012-per-service-db-logins.md
-7b7d475fffe444e92636988090bbdb97d44a8da54cf5441dd774887edfcb7c12  ./feature-drift-platform/docs/architecture/ADR-0013-api-gateway.md
+455899d16c7b1e0c08e5f64b1e8e123955486dfbd9195506eeec2aaefc6138ec  ./feature-drift-platform/docs/architecture/ADR-0013-api-gateway.md
 0dfc21f5d2fd074bb8d5b9e8f693b93c795e252291bea7bfad6ec50a1c8a0847  ./feature-drift-platform/docs/architecture/ADR-0014-browser-login.md
 45fa87fb9721f4e543de8b8d27b254e2c94ccfa2c3980bcec0ff67679688c73a  ./feature-drift-platform/docs/architecture/ADR-0015-tenant-assertions.md
 2d0f6eb567e6a1af1b49cbeace966736155ad2aae66393d37acb24a4f3f61d7e  ./feature-drift-platform/docs/architecture/ADR-0016-batch-reconciliation.md
@@ -456,10 +456,10 @@ fed2ae459cebb00d80f02754b41423716712d5601ab8c3f1c7dd36f14e9dde02  ./feature-drif
 103ce227f3b26b89f813a01a1365aecbeefbbda4f1d65927287f1f723ffce8e7  ./feature-drift-platform/docs/architecture/ADR-0036-alert-limits-and-addresses-page.md
 0cb73b00bbb93ab2234a58652965b86e10c25c94abc7e2263b3fcf12f783656c  ./feature-drift-platform/docs/architecture/ADR-0037-settings-page.md
 aad5e822f4e934782783b7806b0c25c91945b2a1f86030fd7e0be43ec16bf3a7  ./feature-drift-platform/docs/architecture/ADR-0038-python-library.md
-84cabd1353b9f85f2075a95a96035cfe498bb4589c056e6a9be556045b1d3949  ./feature-drift-platform/docs/architecture/ADR-0039-workspace-commands.md
+b6f45ad8dccd93eb85a2ac8ac94bc50ec95eef15d753c47aa86c1abb27debe34  ./feature-drift-platform/docs/architecture/ADR-0039-workspace-commands.md
 4cb27447350dc63013ac5ea43e730932b1b289aa53df60ab38d873aa24d5a3a3  ./feature-drift-platform/docs/architecture/ADR-0040-health-page.md
 6fb617ea7b947edb3e13f709037011a14bc6ef5eb3c10ffa44993e0cc707e38e  ./feature-drift-platform/docs/architecture/Feature_Drift_Detection_Platform_EDD.md
-7fea757f245b0938cda97f898a1c8ba020eb75fe41e6ef0b57ed965114645d0b  ./feature-drift-platform/docs/architecture/README.md
+8b6d230ddf00f29a3fe1f719f994d8eeb7ffd6273b8790e8444b44906461ae21  ./feature-drift-platform/docs/architecture/README.md
 de669186a1df202ff7ec4ba4c825fb4bc1d7456a34959d3007146c16cbdd193d  ./feature-drift-platform/docs/architecture/Task_19_Decision_Addendum.md
 f3288051ee3fc46534653c2ed14ae90f9435522c272aa3141effb16d8e1e317f  ./feature-drift-platform/docs/architecture/Task_20_Decision_Addendum.md
 4a81ad36b653035237cda25882ee6d3e182bb6fc26d8690f0f5dce4050df24b9  ./feature-drift-platform/docs/architecture/Task_20_Final_Scope_Proposal_Notification_Service.md
@@ -628,7 +628,7 @@ bb6b8717d8dcd05ca8260ad461092edb51ebbd2d77adb617ead996286f96736a  ./feature-drif
 f9af413216d9c26fc572e7e0deeb875ab7a361fa3cb9d2e6d69f559007f27f29  ./feature-drift-platform/packages/schema-contracts/openapi/openapi.yaml
 05c0946c2ef670cd337d7fb72b7972a5b66129c442b7434448512aef96d47157  ./feature-drift-platform/sdks/go-sdk/README.md
 fa09aea97185df2e6af75a0907bff4e898909fc7cec84a5941cc45612354eb38  ./feature-drift-platform/sdks/node-sdk/README.md
-c742b142a95c3ef91b61edf52e5fd28806e08b82a832007b95cd50f158c96ec1  ./feature-drift-platform/sdks/python-sdk/README.md
+df4f6ad251b47013d9424b7f3e6276c0c8bec57ef6767530eab8cbd214d1e22b  ./feature-drift-platform/sdks/python-sdk/README.md
 ddfe30e5d4ce6c57cbfa7d7ff09cc74922082e2ed574e81dd015d2b95750609f  ./feature-drift-platform/sdks/python-sdk/pyproject.toml
 c98bb5d18e7ded2b5bdc9606a3d861066c06b523bced9f5d7abe9486c0bf43ff  ./feature-drift-platform/sdks/python-sdk/src/fddp/__init__.py
 a9b93be7a40af0264f4fbc382dc7db2d0de8aceb42e56c9240f3de47f29b52a6  ./feature-drift-platform/sdks/python-sdk/src/fddp/_async.py
@@ -644,7 +644,7 @@ c9df2ecd3b833219787bd5daefc2049104383eb1aa8ced80b052711e1fa579e7  ./feature-drif
 07cc143519a47d3a8986893f34f8217e5e028899108bef56c6188969012b0412  ./feature-drift-platform/sdks/python-sdk/tests/test_retry.py
 bdc5c91d8b001b52df8a81a8977099e0d39483764a9ed874e0be62b2206168d5  ./feature-drift-platform/sdks/python-sdk/tests/test_send.py
 b21ed849c6b3b3ad6b8e3446c6f606564e7248a8b047ce52d1dc528b0abf7099  ./feature-drift-platform/sdks/python-sdk/tests/test_upload.py
-a34791d2eb3fa4b4a94f30bf230ec582154599558797c690bc517e5041e850e2  ./feature-drift-platform/tools/load-test/README.md
+8d0d864be960b00b756fce964b721cd73b727802d644cbddf45dd225e523755e  ./feature-drift-platform/tools/load-test/README.md
 7e3b452a4ca084badf612090cfe23bf4cc99c94a5026d3645815282921f660c8  ./feature-drift-platform/tools/load-test/go.mod
 4b97a54a75595cc14ae9faab5536f7b60a5bc2d2dea7c268e8fe37e7ed3b5d96  ./feature-drift-platform/tools/load-test/limits.yml
 27ce46c5d0f042021172eed0b1a84c2620d477941bce18461b3a36d0d1193cb0  ./feature-drift-platform/tools/load-test/load.go
@@ -821,7 +821,7 @@ c4433f60587b6a161cee0a2df3251e377b43750a72f7bbc7b9afb48bdf13d6e2  ./feature-drif
 8f43e39fb43f37d2f5090f7e3c94b86c18afeca51423c858e68b709f2af5b042  ./feature-drift-platform/workers/platform-health/queue.go
 0b9cb3eff316c975d4e9f28c9a9990fcda917cf823c795a57ca2d497c45ec245  ./feature-drift-platform/workers/platform-health/queue_test.go
 8066e1c16a969025520c33578445dc436ca7f91870aa3f666ded6a9dd8a60f88  ./feature-drift-platform/workers/platform-health/totals.go
-82ce97bff2d6942deb7ab6cace039fb908d2af79d1783f1f38dc7516b75fbccb  ./feature-drift-platform/workers/platform-health/totals_test.go
+850f0d55919d7d152fa7b810980c17846fe7371efb4cbe2d3692e940df750bb5  ./feature-drift-platform/workers/platform-health/totals_test.go
 8f7d6b721dfab5a824f3e764b23232da4b17a9e02c96bd8fa24bad8b76ac0f18  ./feature-drift-platform/workers/platform-health/watch.go
 a9d35cfed10a7bd57eca680aa5551d3459340ffbae59bc73812994583094835c  ./feature-drift-platform/workers/platform-health/watch_test.go
 6c6f37a85aa86f171d5e694de256aadd93f8960f1f137645c5aa7e253ee077bf  ./feature-drift-platform/workers/stream-worker/Dockerfile

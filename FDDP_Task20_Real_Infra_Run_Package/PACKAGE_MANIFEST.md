@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r86 (2026-12-25):** a test of the health program no longer depends on what other tests left in the database; the load test's measured numbers, and higher speed limits because of them (200 a second per API key, 400 per workspace); the approval of Task 40 (see `CHANGELOG_r86.md`). The verification kits are unchanged. The checkpoint tree is now 857 files.
+
 > **r85 (2026-12-25):** a Health page for whoever runs the platform, and a load test (Task 42, see `CHANGELOG_r85.md`). The verification kits are unchanged. The checkpoint tree is now 857 files.
 
 > **r84 (2026-12-25):** the demo's gateway starts after the services behind it, and the demo is ready only when all of them answer (Task 41, see `CHANGELOG_r84.md`). The verification kits are unchanged. The checkpoint tree is now 826 files.
@@ -161,7 +163,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `7c2ddb2d971035a4feff2891a6d4953589a38865852050941683d348036bfb53` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `721134bea2110c3df9ddfdb84b146312cd0ce94e012dec50ca30f38ca3734305` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 

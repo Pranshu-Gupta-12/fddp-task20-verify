@@ -531,16 +531,16 @@ def library():
     if r.returncode or r.stderr:
         fail(f"the program ended with {r.returncode}: {r.stderr[-1500:]}")
     got = json.loads(r.stdout)
-    want = {"receipts": 304, "problems": ["amount must be a number, not text", "online is missing"],
+    want = {"receipts": 3004, "problems": ["amount must be a number, not text", "online is missing"],
             "file": [2, 1, ["Row 3: amount must be a number"]]}
     if {k: got[k] for k in want} != want:
         fail(f"{got}, want {want}")
-    # 300 at 50 a second after a burst of 100: the gateway's limit was reached, and waited for by the library alone.
-    if got["asked"] > 1 or got["sent"] < 3:
-        fail(f"300 in the background: {got['asked']:.2f} seconds to ask, {got['sent']:.1f} to send")
+    # A key may send 400 at once, then 200 a second: the gateway said "wait", and the library alone waited.
+    if got["asked"] > 1 or not got["waits"]:
+        fail(f"3,000 in the background: {got['asked']:.2f} seconds to ask, {got['sent']:.1f} to send, told to wait {got['waits']} times")
     b.api(f"/v1/api-keys/{key['id']}", "DELETE", 204)
-    print(f"304 predictions sent, each with its own receipt; the program spent {got['asked'] * 1000:.0f} ms on 300 of them, "
-          f"which the site took in {got['sent']:.1f} seconds at its speed limit; a file: 2 rows accepted, 1 rejected")
+    print(f"3,004 predictions sent, each with its own receipt; the program spent {got['asked'] * 1000:.0f} ms on 3,000 of them, "
+          f"which the site took in {got['sent']:.1f} seconds at its speed limit, saying 'wait' {got['waits']} times; a file: 2 rows accepted, 1 rejected")
 
 
 def operator(*args, want=0):
