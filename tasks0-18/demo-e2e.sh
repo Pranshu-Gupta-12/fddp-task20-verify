@@ -11,7 +11,7 @@ R=$(cd "${1:?repo-dir}" && pwd); mkdir -p "${2:?out-dir}"; O=$(cd "$2" && pwd)
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export DEMO_WORK="$O/work/demo"; mkdir -p "$DEMO_WORK" "$O/logs/containers"; : > "$O/steps.tsv"
 FILE=tools/local-dev-stack/docker-compose.demo.yml
-LIGHT=24 FULL=29          # parts that keep running (ADR-0034, ADR-0035)
+LIGHT=25 FULL=30          # parts that keep running (ADR-0034, ADR-0035, ADR-0040)
 MEMORY_LIMIT_MB=3584      # 3.5 GB: above it the plan goes back to the owner
 cd "$R" || exit 1
 
@@ -143,7 +143,7 @@ library() {  # Task 46: the Python library, installed as a customer does; it nee
 }
 
 no_keys() {  # the generated keys, and those made on the Settings page, are in no output of any part, in any of the starts
-  [ "$(wc -l < "$DEMO_WORK/.keys")" = 5 ] || { echo "expected 5 keys"; return 1; }
+  [ "$(wc -l < "$DEMO_WORK/.keys")" = 6 ] || { echo "expected 6 keys"; return 1; }
   cat "$DEMO_WORK/.keys" "$DEMO_WORK/.made-keys" 2>/dev/null > "$DEMO_WORK/.all-keys"  # demo-settings fails when it makes none
   local n hits; n=$(wc -l < "$DEMO_WORK/.all-keys"); hits=$(grep -rlFf "$DEMO_WORK/.all-keys" "$O/logs")
   if [ -n "$hits" ]; then echo "a key is in: $hits"; echo "$hits" | xargs rm -f; return 1; fi
@@ -174,6 +174,7 @@ step demo-limits         visit limits
 step demo-settings       visit settings
 step demo-library        library
 step demo-workspace      visit workspace
+step demo-health         visit health
 step demo-stop-again     stop second
 step demo-full-start     up full 1500 --profile full
 step demo-full-running   running "$FULL"

@@ -999,6 +999,33 @@ case "$ID" in
     grep -q "fddp_usage_meter exists with an unsafe attribute" /tmp/u37-fc.log || { echo "unexpected error: $(tail -2 /tmp/u37-fc.log)"; exit 1; }
     want "$(PGDATABASE=$S q "SELECT to_regclass('public.usage_meter_offsets') IS NULL")" t
     echo "fddp_usage: usage and tenants read-only, nothing without an assertion; fddp_usage_meter: definer functions only, a batch counts once; fail-closed" ;;
+  db-0043-health)  # Task 42: fddp_health has two definer functions and no table; fail-closed
+    HW=fddp_health
+    want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$HW'")" t
+    want "$(q "SELECT count(*) FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v') AND has_any_column_privilege('$HW', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES')")" 0
+    want "$(q "SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef AND has_function_privilege('$HW', oid, 'EXECUTE')")" "health_waiting_jobs health_workspaces"
+    want "$(q "SELECT count(*) FROM pg_proc WHERE proname LIKE 'health\\_%' AND has_function_privilege('public', oid, 'EXECUTE')")" 0
+    T=$(q "INSERT INTO tenants (id, name, tier, region) VALUES (gen_random_uuid(), 'c42-probe-$$', 'standard', 'us-east-1') RETURNING id")
+    S=c42_failclosed_$$
+    cleanup43() { q "ALTER ROLE $HW NOCREATEDB" >/dev/null 2>&1 || true; q "DROP DATABASE IF EXISTS $S" >/dev/null 2>&1 || true
+      q "DELETE FROM tenants WHERE id = '$T'" >/dev/null 2>&1 || true; }
+    trap cleanup43 EXIT
+    hw() { PGUSER=$HW PGPASSWORD="${HW}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA -c "$1"; }
+    if hw "SELECT count(*) FROM tenants" >/dev/null 2>&1; then echo "$HW read tenants"; exit 1; fi
+    want "$(hw "SELECT name FROM health_workspaces() WHERE id = '$T'")" "c42-probe-$$"
+    want "$(hw "SELECT string_agg(kind, ' ' ORDER BY kind) FROM health_waiting_jobs() WHERE oldest_seconds >= 0")" "activity_export alert alert_email baseline drift_export repair reprocess upload"
+    # fail-closed: an unsafe fddp_health stops 0043 before any change
+    q "CREATE DATABASE $S" >/dev/null
+    for f in $(ls "$R"/packages/db-schema/migrations/*.sql | sort); do
+      case "$(basename "$f")" in 0043_*) break ;; esac
+      PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$f" >/dev/null
+    done
+    q "ALTER ROLE $HW CREATEDB" >/dev/null
+    if PGDATABASE=$S psql -X -q -v ON_ERROR_STOP=1 -f "$R"/packages/db-schema/migrations/0043_platform_health.sql >/tmp/c42-fc.log 2>&1; then
+      echo "0043 applied despite an unsafe $HW"; exit 1; fi
+    grep -q "fddp_health exists with an unsafe attribute" /tmp/c42-fc.log || { echo "unexpected error: $(tail -2 /tmp/c42-fc.log)"; exit 1; }
+    want "$(PGDATABASE=$S q "SELECT count(*) FROM pg_proc WHERE proname = 'health_waiting_jobs'")" 0
+    echo "fddp_health: two functions that read totals, no table; fail-closed" ;;
   db-0042-model-repair)  # Task 43: the setting and the repairs: fddp_registry asks and decides only; fddp_repair has definer functions only; off means off; attempts fence; files expire; fail-closed
     RW=fddp_repair
     want "$(q "SELECT rolcanlogin AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname='$RW'")" t

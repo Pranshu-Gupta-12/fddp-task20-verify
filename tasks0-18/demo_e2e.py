@@ -614,6 +614,60 @@ def workspace():
           "and resumed; both are in the activity log")
 
 
+def compose(*args):
+    r = subprocess.run(["docker", "compose", "-f", "tools/local-dev-stack/docker-compose.demo.yml", *args], capture_output=True, text=True, timeout=300)
+    if r.returncode:
+        fail(f"docker compose {' '.join(args)}: {r.stderr[-500:]}")
+
+
+def health():
+    """Task 42: the operator's Health page; nobody else gets it; a stopped program is shown and e-mailed, and so is its return."""
+    b, me = demo_user()
+    if me.get("operator") is not True:
+        fail("the demo user is not the operator")
+    page = "/auth/operator/health"
+
+    def well():
+        x = b.api(page)
+        return x if x["programs"] and all(p["running"] for p in x["programs"]) and not x["warnings"] else None
+
+    h = until(120, "everything is working", well)
+    names = [p["name"] for p in h["programs"]]
+    if names != ["Drift calculation", "Prediction storage", "Limit check", "Alert routing", "Alert delivery"] or h["late_after_seconds"] != 600:
+        fail(f"the page shows {names}, late after {h['late_after_seconds']} seconds")
+    # The graphs: a point every five minutes since this start; the sample data keeps arriving.
+    until(660, "a point with predictions on the graphs", lambda: any(p["received"] > 0 and p["delay_seconds"] >= 0 for p in b.api(page)["points"]))
+
+    other, new = Browser(), f"health-{os.urandom(4).hex()}@example.test"
+    if "operator" in sign_in(other, new, register(other, new)):
+        fail("another person is the operator")
+    got = other.once("GET", SITE + page).status, Browser().once("GET", SITE + page).status
+    if got != (403, 401):
+        fail(f"another person gets {got[0]}, a visitor {got[1]}")
+
+    stopped, solved = "Drift calculation is not running.", "Solved: Drift calculation is not running."
+
+    def mailed(text):
+        return sum(x["Subject"] == "Feature Drift: " + text for x in mails(USER))
+
+    before = mailed(stopped), mailed(solved)
+    compose("stop", "stream-worker")
+    t = time.monotonic()
+    try:
+        until(240, "the warning", lambda: [w["text"] for w in b.api(page)["warnings"]] == [stopped])
+        shown = time.monotonic() - t
+        if [p["running"] for p in b.api(page)["programs"]] != [False, True, True, True, True]:
+            fail("the table does not show which program is stopped")
+        until(60, "the warning's e-mail", lambda: mailed(stopped) == before[0] + 1)
+    finally:
+        compose("start", "stream-worker")
+    until(240, "the warning is solved", lambda: b.api(page)["warnings"] == [])
+    until(60, "the e-mail that it is solved", lambda: mailed(solved) == before[1] + 1)
+    if mailed(stopped) != before[0] + 1:
+        fail("the warning was e-mailed twice")
+    print(f"only the operator gets the Health page; a stopped program was shown and e-mailed after {shown:.0f} seconds, and so was its return")
+
+
 def full():
     b, me = demo_user()
     m, v = sample(b)
@@ -633,4 +687,4 @@ def full():
 
 
 if __name__ == "__main__":
-    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, limits, settings, library, workspace, full)}[sys.argv[1]]()
+    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, limits, settings, library, workspace, health, full)}[sys.argv[1]]()
