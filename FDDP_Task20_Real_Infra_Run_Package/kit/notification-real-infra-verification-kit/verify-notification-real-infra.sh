@@ -452,13 +452,13 @@ while IFS='|' read -r did typ dst dcode deid dalert; do
   m=$(grep -c " message_id=<$did@$MID_DOMAIN> " "$WORK/mail-81.txt")
   L=$(grep " message_id=<$did@$MID_DOMAIN> " "$WORK/mail-81.txt" | head -1)
   [ "$m" = 1 ] || { r=FAIL; n+=("$did: $m messages"); continue; }
-  for want in to_count=1 cc_count=0 "to_sha256=$RSHA" "from_sha256=$FSHA" ctype=text/plain\;charset=utf-8 auto=auto-generated "notification=$did" "subject=[FDDP]_${sev}_drift_alert_$dalert"; do
+  for want in to_count=1 cc_count=0 "to_sha256=$RSHA" "from_sha256=$FSHA" ctype=text/plain\;charset=utf-8 auto=auto-generated names_model=true internal_numbers=0 "subject=Feature_Drift:_${sev}_alert"; do
     [[ " $L " == *" $want "* ]] || { r=FAIL; n+=("$did: not ${want%%=*}=expected"); }
   done
   [ "$dst|$dcode" = "delivered|smtp_2xx" ] || { r=FAIL; n+=("$did: $dst/$dcode"); }
 done < <(disp "tenant_id = '$TA'")
 [ "$k" = 3 ] || { r=FAIL; n+=("$k email dispatches, want 3"); }
-[ "$r" = PASS ] && n=("3 email dispatches: exactly one message each; one To; From = SMTP_FROM; Subject [FDDP] <Severity> drift alert <alert_id>; Message-ID <notification_id@$MID_DOMAIN>; text/plain; charset=utf-8; Auto-Submitted: auto-generated; body Notification: <id>; delivered/smtp_2xx")
+[ "$r" = PASS ] && n=("3 email dispatches: exactly one message each; one To; From = SMTP_FROM; Subject Feature Drift: <Severity> alert; Message-ID <notification_id@$MID_DOMAIN>; text/plain; charset=utf-8; Auto-Submitted: auto-generated; body names the model, the version and the input, and holds no internal number; delivered/smtp_2xx")
 check 85.4 "$r" "$(printf '%s; ' "${n[@]}" | sed 's/; $//')"
 
 # deliveries <notification-id> -> number of real deliveries (webhook POSTs with test=false, or emails by Message-ID)

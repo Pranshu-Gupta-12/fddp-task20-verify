@@ -1,0 +1,43 @@
+# online-e2e.trust.yml (Task 47): the test's own certificate authority, for online-e2e.sh. A computer without a
+# public address gets no real certificate. Caddy makes its certificates with this authority, and every program
+# that opens an https address or sends an e-mail trusts it beside the public ones. Nothing else is changed, but
+# for the age at which an account that nobody confirmed is deleted: a test cannot wait 7 days.
+x-files: &files ["${ONLINE_TEST_FILES:?}:/test:ro"]
+x-trust: &trust
+  environment: { SSL_CERT_FILE: /test/ca.crt }
+  volumes: *files
+
+services:
+  caddy:
+    environment:
+      CADDY_GLOBAL_OPTIONS: |
+        local_certs
+        skip_install_trust
+        pki {
+          ca local {
+            root {
+              cert /test/ca.crt
+              key /test/ca.key
+            }
+          }
+        }
+    volumes: *files
+  keycloak:
+    environment: { KC_TRUSTSTORE_PATHS: /test/ca.crt }
+    volumes: *files
+  auth: *trust
+  model-registry-service: *trust
+  ingestion-service: *trust
+  baseline-service: *trust
+  query-service: *trust
+  alert-rule-service: *trust
+  rbac-service:
+    environment: { SSL_CERT_FILE: /test/ca.crt, UNCONFIRMED_ACCOUNT_MAX_AGE: 1m }
+    volumes: *files
+  notification-service: *trust
+  audit-service: *trust
+  billing-service: *trust
+  notification-dispatch-worker: *trust
+  platform-health: *trust
+  backup: *trust
+  restore: *trust

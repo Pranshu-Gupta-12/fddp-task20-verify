@@ -82,9 +82,9 @@ env KC="$KC" KC_ADMIN_PW="$KC_ADMIN_PW" REALM="$REALM" ORIGIN="$ORIGIN" DASHBOAR
     VERIFY_EMAIL=false ACCESS_TOKEN_LIFESPAN=60 LOGIN_THEME=fddp \
     "$PY" -I "$R/tools/local-dev-stack/keycloak/setup_realm.py" > logs/setup-realm.log 2>&1 || { cat logs/setup-realm.log; fail "set up the realm"; }
 cat logs/setup-realm.log
-# idempotent: a second run leaves the realm alone
+# a second run changes nothing: it applies the same settings again
 env KC="$KC" KC_ADMIN_PW="$KC_ADMIN_PW" REALM="$REALM" ORIGIN="$ORIGIN" DASHBOARD_SECRET="$DASH_SECRET" ACCOUNTS_SECRET="$ACC_SECRET" \
-    "$PY" -I "$R/tools/local-dev-stack/keycloak/setup_realm.py" | grep -q "exists; left unchanged" || fail "setup_realm.py is not idempotent"
+    "$PY" -I "$R/tools/local-dev-stack/keycloak/setup_realm.py" | grep -q "exists; its settings are applied again" || fail "setup_realm.py is not idempotent"
 # r54: the client requires PKCE S256, so the page is asked for as the gateway does (state, nonce, challenge);
 # run #54 asked without them, got 400 and read an empty page.
 CHALLENGE=$(head -c 32 /dev/urandom | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=')

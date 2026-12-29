@@ -1,0 +1,37 @@
+# online-e2e.parts.yml (Task 47): what the online version finds outside its server, in small, for online-e2e.sh.
+# They belong to the site's Compose project, so that they are on its network, and keep what they got when the
+# site's own data is deleted.
+services:
+  mailbox: # the mail account: wants a login and encryption, as the real ones do
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    restart: unless-stopped
+    environment:
+      MP_SMTP_BIND_ADDR: "0.0.0.0:587"
+      MP_SMTP_AUTH_FILE: /test/mailbox-login
+      MP_SMTP_TLS_CERT: /test/mail.crt
+      MP_SMTP_TLS_KEY: /test/mail.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_DISABLE_RDNS: "true"
+      MP_DATABASE: /data/mail.db
+      MP_MAX_MESSAGES: "5000"
+    ports: ["127.0.0.1:8025:8025"]
+    volumes: ["${ONLINE_TEST_FILES:?}:/test:ro", "mailbox-data:/data"]
+    networks: { default: { aliases: [mail.feature-drift.test] } }
+
+  elsewhere: # the storage of another company for the backups: the site's own storage program, with https
+    image: feature-drift-minio
+    pull_policy: never # ./site start has built it
+    restart: unless-stopped
+    entrypoint: ["sh", "-c", "mkdir -p /data/backups && exec minio server --certs-dir /certs /data"]
+    environment:
+      MINIO_ROOT_USER: ${ONLINE_BACKUP_KEY_ID:?}
+      MINIO_ROOT_PASSWORD: ${ONLINE_BACKUP_KEY:?}
+    volumes:
+      - ${ONLINE_TEST_FILES:?}/storage.crt:/certs/public.crt:ro
+      - ${ONLINE_TEST_FILES:?}/storage.key:/certs/private.key:ro
+      - elsewhere-data:/data
+    networks: { default: { aliases: [storage.feature-drift.test] } }
+
+volumes:
+  mailbox-data:
+  elsewhere-data:

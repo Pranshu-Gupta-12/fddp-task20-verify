@@ -772,8 +772,11 @@ func shaLower(s string) string {
 }
 
 var (
-	codeRE   = regexp.MustCompile(`verification code is: ([A-Z2-7]{8})\b`)
-	notifyRE = regexp.MustCompile(`(?m)^Notification: (\S+)\s*$`)
+	codeRE = regexp.MustCompile(`confirmation code is: ([A-Z2-7]{8})\b`)
+	// Task 47 (ADR-0041, O11): an alert's first line names the model, the
+	// version and the input, and the text holds no internal number.
+	namesRE  = regexp.MustCompile(`^[^\r\n]+, version [^\r\n]+: the input "[^"\r\n]+" has changed\.\r?\n`)
+	numberRE = regexp.MustCompile(`(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
 )
 
 func mailReport(path string) {
@@ -787,13 +790,9 @@ func mailReport(path string) {
 		if a, err := mail.ParseAddress(m.From); err == nil {
 			from = a.Address
 		}
-		nl := "-"
-		if x := notifyRE.FindStringSubmatch(m.Body); x != nil {
-			nl = x[1]
-		}
-		fmt.Printf("msg message_id=%s to_count=%d cc_count=%d to_sha256=%s from_sha256=%s ctype=%s auto=%s notification=%s code_present=%t subject=%s\n",
+		fmt.Printf("msg message_id=%s to_count=%d cc_count=%d to_sha256=%s from_sha256=%s ctype=%s auto=%s names_model=%t internal_numbers=%d code_present=%t subject=%s\n",
 			dash(m.MessageID), len(m.To), m.CcCount, dash(strings.Join(to, ",")), shaLower(from), strings.ReplaceAll(dash(m.ContentType), " ", ""),
-			dash(m.AutoSubmitted), nl, codeRE.MatchString(m.Body), strings.ReplaceAll(m.Subject, " ", "_"))
+			dash(m.AutoSubmitted), namesRE.MatchString(m.Body), len(numberRE.FindAllString(m.Body, -1)), codeRE.MatchString(m.Body), strings.ReplaceAll(m.Subject, " ", "_"))
 	}
 	fmt.Printf("#messages %d\n", len(ms))
 }

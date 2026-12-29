@@ -568,16 +568,16 @@ case "$ID" in
                                   OR has_any_column_privilege('$r', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES') END")" ""
     done
     # execute matrix over the 0031 functions (and 0022's discovery function)
-    FN="router_alert_known router_alert_channels router_create_dispatch dispatch_lock dispatch_channel dispatch_fail_unsent dispatch_claim dispatch_record dispatch_enqueue notification_quarantine_add stream_latest_baseline audit_pointer_add audit_sink_quarantine_add baseline_stats_schema baseline_stats_done baseline_stats_failed list_baselines_pending_stats"
+    FN="router_alert_known router_alert_channels router_create_dispatch dispatch_lock dispatch_channel dispatch_model dispatch_fail_unsent dispatch_claim dispatch_record dispatch_enqueue notification_quarantine_add stream_latest_baseline audit_pointer_add audit_sink_quarantine_add baseline_stats_schema baseline_stats_done baseline_stats_failed list_baselines_pending_stats"
     can() { q "SELECT coalesce(string_agg(proname, ' ' ORDER BY proname), '') FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef
                  AND proname = ANY (string_to_array('$FN', ' ')) AND has_function_privilege('$1', oid, 'EXECUTE')"; }
     want "$(can fddp_notification_router)" "notification_quarantine_add router_alert_channels router_alert_known router_create_dispatch"
-    want "$(can fddp_dispatch)" "dispatch_channel dispatch_claim dispatch_enqueue dispatch_fail_unsent dispatch_lock dispatch_record notification_quarantine_add"
+    want "$(can fddp_dispatch)" "dispatch_channel dispatch_claim dispatch_enqueue dispatch_fail_unsent dispatch_lock dispatch_model dispatch_record notification_quarantine_add"
     want "$(can fddp_stream)" "stream_latest_baseline"
     want "$(can fddp_audit_writer)" "audit_pointer_add audit_sink_quarantine_add"
     want "$(can fddp_baseline_stats)" "baseline_stats_done baseline_stats_failed baseline_stats_schema list_baselines_pending_stats"
     want "$(can fddp_notification)" "notification_quarantine_add"
-    want "$(can fddp_app)" "baseline_stats_done baseline_stats_failed baseline_stats_schema dispatch_channel dispatch_claim dispatch_enqueue dispatch_fail_unsent dispatch_lock dispatch_record notification_quarantine_add router_alert_channels router_alert_known router_create_dispatch stream_latest_baseline"
+    want "$(can fddp_app)" "baseline_stats_done baseline_stats_failed baseline_stats_schema dispatch_channel dispatch_claim dispatch_enqueue dispatch_fail_unsent dispatch_lock dispatch_model dispatch_record notification_quarantine_add router_alert_channels router_alert_known router_create_dispatch stream_latest_baseline"
     for r in fddp_alert_engine fddp_registry fddp_query fddp_batch fddp_gateway; do want "$(can $r)" ""; done
     # probes, each login with its own password only
     as() { local r=$1; shift; PGUSER=$r PGPASSWORD="${r}_local_only" psql -X -q -v ON_ERROR_STOP=1 -tA "$@"; }
@@ -619,6 +619,8 @@ case "$ID" in
     want "$(as fddp_dispatch -c "SELECT count(*) FROM dispatch_lock('$U', '$D1')")" 0
     want "$(as fddp_dispatch -c "SELECT count(*) FROM dispatch_channel('$U', '$D1')")" 0
     want "$(as fddp_dispatch -c "SELECT type || ':' || (config->>'recipient') FROM dispatch_channel('$T', '$D1')")" "email:t@example.com"
+    want "$(as fddp_dispatch -c "SELECT count(*) FROM dispatch_model('$U', '$D1')")" 0                 # 0044 (Task 47): the names of its own alert's model only
+    want "$(as fddp_dispatch -c "SELECT model || ':' || version FROM dispatch_model('$T', '$D1')")" "w30:v1"
     want "$(as fddp_dispatch -c "SELECT dispatch_claim('$U', '$D1', 1000)")" f
     refused fddp_dispatch "SELECT dispatch_record('$T', '$D1', 'delivered', 1, 'ok', NULL)"           # not in flight
     want "$(as fddp_dispatch -c "SELECT dispatch_claim('$T', '$D1', 60000)")" t
@@ -632,6 +634,7 @@ case "$ID" in
     want "$(as fddp_dispatch -c "SELECT dispatch_record('$T', '$D1', 'delivered', 2, 'http_2xx', NULL) IS NULL")" t
     want "$(q "SELECT status || ':' || attempts || ':' || (delivered_at IS NOT NULL) FROM notification_dispatches WHERE id = '$D1'")" "delivered:2:true"
     want "$(as fddp_dispatch -c "SELECT count(*) FROM dispatch_channel('$T', '$D1')")" 0               # final: no channel any more
+    want "$(as fddp_dispatch -c "SELECT count(*) FROM dispatch_model('$T', '$D1')")" 0                 # and no name
     want "$(as fddp_dispatch -c "SELECT dispatch_fail_unsent('$T', '$D1', 'x')")" f
     as fddp_dispatch -c "SELECT notification_quarantine_add('worker', 'w30.probe', 0, 1, 'probe', '\\x01', repeat('b', 64), '', '')" >/dev/null
     refused fddp_dispatch "SELECT notification_quarantine_add('relay', 'w30.probe', 0, 2, 'probe', '\\x01', repeat('c', 64), '', '')"

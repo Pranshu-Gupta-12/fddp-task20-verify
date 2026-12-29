@@ -11,7 +11,7 @@ R=$(cd "${1:?repo-dir}" && pwd); mkdir -p "${2:?out-dir}"; O=$(cd "$2" && pwd)
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 export DEMO_WORK="$O/work/demo"; mkdir -p "$DEMO_WORK" "$O/logs/containers"; : > "$O/steps.tsv"
 FILE=tools/local-dev-stack/docker-compose.demo.yml
-LIGHT=25 FULL=30          # parts that keep running (ADR-0034, ADR-0035, ADR-0040)
+LIGHT=26 FULL=31          # parts that keep running (ADR-0034, ADR-0035, ADR-0040, ADR-0041)
 MEMORY_LIMIT_MB=3584      # 3.5 GB: above it the plan goes back to the owner
 cd "$R" || exit 1
 
@@ -174,6 +174,7 @@ step demo-limits         visit limits
 step demo-settings       visit settings
 step demo-library        library
 step demo-workspace      visit workspace
+step demo-delete         visit delete_workspace
 step demo-health         visit health
 step demo-stop-again     stop second
 step demo-full-start     up full 1500 --profile full

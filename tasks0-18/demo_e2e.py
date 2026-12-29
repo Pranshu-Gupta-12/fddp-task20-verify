@@ -161,6 +161,22 @@ def mails(to):
     return r.json()["messages"]
 
 
+def alert_mail(to, model, version, *lines):
+    """The e-mail with these lines, of an alert on amount, names the model and holds no internal number (Task 47, ADR-0041, O11)."""
+    def found():
+        for x in mails(to):
+            if x["Subject"] in ("Feature Drift: Warning alert", "Feature Drift: Critical alert") and x["From"]["Name"] == "Feature Drift":
+                text = Browser().once("GET", f"{MAIL}/api/v1/message/{x['ID']}").json()["Text"].replace("\r\n", "\n")
+                if all(f"\n{line}\n" in text for line in lines):
+                    return text
+        return None
+    text = until(180, f"the alert's e-mail to {to} with {lines}", found)
+    if not text.startswith(f'{model}, version {version}: the input "amount" has changed.\n') or not text.strip().endswith(f"See it under Alerts: {SITE}"):
+        fail(f"the alert's e-mail: {text}")
+    if re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-", text):
+        fail(f"the alert's e-mail holds an internal number: {text}")
+
+
 def remember(name, value=None):
     """Keep a value from before the demo was stopped, to compare with after."""
     path = os.path.join(WORK, name + ".json")
@@ -232,11 +248,11 @@ def live():
 
 def alert():
     b, _ = demo_user()
-    m, _ = sample(b)
+    m, v = sample(b)
     got = b.api(f"/v1/alerts?model_id={m['id']}")["alerts"]
     if len(got) != 1 or got[0]["feature_name"] != "amount" or got[0]["status"] == "resolved":
         fail(f"alerts: {[(x['feature_name'], x['status']) for x in got]}")
-    until(180, "the alert's e-mail", lambda: any(got[0]["id"] in x["Subject"] for x in mails(USER)))
+    alert_mail(USER, m["name"], v["version_label"], "Measure: PSI")
     remember("alert", got[0]["id"])
     print("one open alert on amount, and its e-mail is in the mailbox")
 
@@ -406,7 +422,7 @@ def limits():
     raised = until(900, "an alert of the new limit", lambda: next(
         (x for x in b.api("/v1/alerts?status=new")["alerts"] if x["alert_rule_id"] == r["id"]), None))
     for to in (new, USER):
-        until(180, "the new alert's e-mail", lambda: any(raised["id"] in x["Subject"] for x in mails(to)))
+        alert_mail(to, m["name"], v["version_label"], "Measure: KS", f"Limit: {draft['threshold']}")
 
     # It has raised an alert, so it can only be turned off; an unused one can be deleted.
     b.api(f"{rules}/{r['id']}", "DELETE", 409)
@@ -510,9 +526,28 @@ def settings():
           "an invited person joined, got another role and was removed")
 
 
+# Runs in the repair worker's container, which can read what is stored.
+ANSWERS = """
+import os, sys
+from batch_worker.archive import ArchiveReader, s3_filesystem
+e = os.environ
+r = ArchiveReader(s3_filesystem(e["ARCHIVE_S3_ENDPOINT"], "us-east-1", e["ARCHIVE_S3_ACCESS_KEY_ID"], e["ARCHIVE_S3_SECRET_ACCESS_KEY"]), e["ARCHIVE_BUCKET"])
+for x in r.read(sys.argv[1], r._files(f"{e['ARCHIVE_BUCKET']}/ground_truth/tenant_id={sys.argv[1]}"), ["tenant_id", "prediction_event_id"]):
+    print(x["prediction_event_id"])
+"""
+
+
+def stored_answers(tenant):
+    """The predictions whose correct answer was sent later, and is stored (Task 47)."""
+    r = subprocess.run(["docker", "exec", "fddp-demo-repair-worker-1", "python", "-c", ANSWERS, tenant], capture_output=True, text=True, timeout=120)
+    if r.returncode:
+        print("the stored answers could not be read:", r.stderr[-300:])
+    return r.stdout.split()
+
+
 def library():
     """Task 46: the installed Python library sends to a model of its own, with a key made as on the Settings page."""
-    b, _ = demo_user()
+    b, me = demo_user()
     m = b.api("/v1/models", "POST", 201, {"name": f"library-{os.urandom(4).hex()}"})
     v = b.api(f"/v1/models/{m['id']}/versions", "POST", 201, {
         "version_label": "v1", "feature_schema": {"amount": "number", "shop": "string", "online": "boolean"}, "prediction_schema": {"is_fraud": "boolean"}})
@@ -539,7 +574,8 @@ def library():
     if got["asked"] > 1 or not got["waits"]:
         fail(f"3,000 in the background: {got['asked']:.2f} seconds to ask, {got['sent']:.1f} to send, told to wait {got['waits']} times")
     b.api(f"/v1/api-keys/{key['id']}", "DELETE", 204)
-    print(f"3,004 predictions sent, each with its own receipt; the program spent {got['asked'] * 1000:.0f} ms on 3,000 of them, "
+    until(150, "the correct answer that was sent later is stored", lambda: got["answered_later"] in stored_answers(me["tenant_id"]))
+    print(f"the correct answer sent later is stored; 3,004 predictions sent, each with its own receipt; the program spent {got['asked'] * 1000:.0f} ms on 3,000 of them, "
           f"which the site took in {got['sent']:.1f} seconds at its speed limit, saying 'wait' {got['waits']} times; a file: 2 rows accepted, 1 rejected")
 
 
@@ -614,6 +650,90 @@ def workspace():
           "and resumed; both are in the activity log")
 
 
+def inside(part, *command):
+    """What a command in one of the demo's containers prints, word by word."""
+    r = subprocess.run(["docker", "exec", f"fddp-demo-{part}-1", *command], capture_output=True, text=True, timeout=120)
+    if r.returncode:
+        fail(f"{part}: {command[0]}: {r.stderr[-500:]}")
+    return r.stdout.split()
+
+
+def holds(tenant):
+    """How much there is of one workspace: rows in every table that says whose a row is, and stored files."""
+    found = {}
+    for part, db in (("postgres", "fddp"), ("timescaledb", "fddp_metrics")):
+        psql = [part, "psql", "-U", "fddp_dev", "-d", db, "-XtAc"]
+        tables = inside(*psql, "SELECT relname FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid WHERE a.attname = 'tenant_id' "
+                               "AND NOT a.attisdropped AND c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')")
+        found.update(x.split("=") for x in inside(*psql, " UNION ALL ".join(f"SELECT '{t}=' || count(*) FROM {t} WHERE tenant_id::text = '{tenant}'" for t in tables)))
+    found = {t: int(n) for t, n in found.items()}
+    return dict(found, files=len(inside("minio", "find", "/data", "-type", "f", "-path", f"*{tenant}*")))
+
+
+def delete_workspace():
+    """Task 47: the operator deletes a new person's workspace with everything in it; the demo's is not touched."""
+    b, new = Browser(), f"delete-{os.urandom(4).hex()}@example.test"
+    password = register(b, new)
+    mine = sign_in(b, new, password)["tenant_id"]
+    demo, me = demo_user()
+    m = b.api("/v1/models", "POST", 201, {"name": "goes-away"})
+    v = b.api(f"/v1/models/{m['id']}/versions", "POST", 201, {
+        "version_label": "v1", "feature_schema": {"amount": "number"}, "prediction_schema": {"is_fraud": "boolean"}})
+    b.api(f"/v1/models/{m['id']}/versions/{v['id']}/alert-rules", "POST", 201,
+          {"feature_name": "amount", "metric_type": "psi", "threshold": 0.2, "comparison": "gt", "suppression_window": "24h"})
+    key = b.api("/v1/api-keys", "POST", 201, {"scopes": ["ingest"]})["key"]
+    with open(os.path.join(WORK, ".made-keys"), "a", encoding="utf-8") as f:
+        f.write(key + "\n")
+
+    def send(path, **body):
+        return Browser().once("POST", SITE + path, body=json.dumps(dict(body, model_id=m["id"], model_version_id=v["id"])),
+                              headers={"X-Api-Key": key, "Content-Type": "application/json"})
+
+    def predict(amount):
+        return send("/v1/predictions", events=[{"features": {"amount": amount}, "prediction": {"is_fraud": False}}])
+
+    sent = [predict(n) for n in range(20)]
+    if [r.status for r in sent] != [202] * 20 or send("/v1/ground-truth", event_id=sent[0].json()["event_id"], labels={"is_fraud": True}).status != 202:
+        fail(f"sending: {[r.status for r in sent]}")
+    inside("timescaledb", "psql", "-U", "fddp_dev", "-d", "fddp_metrics", "-XtAc", "INSERT INTO drift_metrics (tenant_id, model_version_id, feature_name, metric_type, "
+           f"window_start, window_end, value, sample_count, computed_by) VALUES ('{mine}', '{v['id']}', 'amount', 'psi', now() - interval '5 minutes', now(), 0.1, 20, 'stream')")
+    # At the queue's end when the deletion starts: a late record would bring the workspace's folder back.
+    until(240, "its predictions and the correct answer are stored", lambda: holds(mine)["files"] >= 2)
+    predict(21)
+
+    had = holds(mine)
+    shown = operator("delete", mine)
+    if new not in shown or "Nothing was deleted" not in shown or b.once("GET", SITE + "/v1/tenant").status != 200:
+        fail(f"without yes: {shown[-800:]}")
+    if [t for t in ("models", "model_versions", "alert_rules", "api_keys", "users", "audit_outbox", "drift_metrics") if not had[t]]:
+        fail(f"before: {had}")
+    kept = ("models", "model_versions", "baselines", "alert_rules", "users", "api_keys", "notification_channels", "repair_jobs", "training_settings")
+    before = holds(me["tenant_id"])
+
+    t = time.monotonic()
+    said = operator("delete", mine, "yes")
+    took = time.monotonic() - t
+    if "The workspace is deleted. Nothing of it was found afterwards." not in said or new in said:
+        fail(f"the command said: {said[-800:]}")
+    left = {k: n for k, n in holds(mine).items() if n}
+    if left:
+        fail(f"left of the workspace: {left}")
+    refused = b.once("GET", SITE + "/auth/session").status, predict(1).status
+    if refused != (401, 401):
+        fail(f"its person and its key get {refused}")
+    c = Browser()
+    page = c.go(form_action(c.go(SITE + "/auth/login"), "authenticate"), {"username": new, "password": password, "credentialId": ""})
+    if not page.url.startswith(KEYCLOAK + "/") or "Wrong e-mail address or password." not in html.unescape(page.body):
+        fail(f"signing in with the deleted account ended with {page.brief()}")
+    if "there is no workspace with this ID" not in operator("check", mine, want=1):
+        fail("the workspace is still listed")
+    after = holds(me["tenant_id"])
+    if {k: before[k] for k in kept} != {k: after[k] for k in kept} or after["files"] < before["files"] or demo.api("/v1/tenant")["id"] != me["tenant_id"]:
+        fail(f"the demo's workspace: before {before}, after {after}")
+    print(f"a workspace with {had['files']} files and rows in {sum(1 for k, n in had.items() if n and k != 'files')} tables was deleted in {took:.0f} seconds: "
+          "nothing of it is left, its person and key are refused, and the demo's own is as it was")
+
+
 def compose(*args):
     r = subprocess.run(["docker", "compose", "-f", "tools/local-dev-stack/docker-compose.demo.yml", *args], capture_output=True, text=True, timeout=300)
     if r.returncode:
@@ -633,7 +753,7 @@ def health():
 
     h = until(120, "everything is working", well)
     names = [p["name"] for p in h["programs"]]
-    if names != ["Drift calculation", "Prediction storage", "Limit check", "Alert routing", "Alert delivery"] or h["late_after_seconds"] != 600:
+    if names != ["Drift calculation", "Prediction storage", "Limit check", "Alert routing", "Alert delivery", "Correct answer storage"] or h["late_after_seconds"] != 600:
         fail(f"the page shows {names}, late after {h['late_after_seconds']} seconds")
     # The graphs: a point every five minutes since this start; the sample data keeps arriving.
     until(660, "a point with predictions on the graphs", lambda: any(p["received"] > 0 and p["delay_seconds"] >= 0 for p in b.api(page)["points"]))
@@ -656,7 +776,7 @@ def health():
     try:
         until(240, "the warning", lambda: [w["text"] for w in b.api(page)["warnings"]] == [stopped])
         shown = time.monotonic() - t
-        if [p["running"] for p in b.api(page)["programs"]] != [False, True, True, True, True]:
+        if [p["running"] for p in b.api(page)["programs"]] != [False, True, True, True, True, True]:
             fail("the table does not show which program is stopped")
         until(60, "the warning's e-mail", lambda: mailed(stopped) == before[0] + 1)
     finally:
@@ -687,4 +807,4 @@ def full():
 
 
 if __name__ == "__main__":
-    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, limits, settings, library, workspace, health, full)}[sys.argv[1]]()
+    {f.__name__: f for f in (signin, model, drift, live, alert, repair, create_account, kept, limits, settings, library, workspace, delete_workspace, health, full)}[sys.argv[1]]()

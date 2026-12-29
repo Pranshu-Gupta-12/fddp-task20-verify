@@ -1,12 +1,12 @@
 # fddp-quick-test: a QUICK CHECK, NOT AN ACCEPTANCE RUN.
 #
-# Runs one harness step (demo-e2e, load-e2e, gateway-e2e, login-e2e, drift-export-e2e, rolling-regression-e2e, escalation-e2e, batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e or accounts-e2e) with only the setup it
+# Runs one harness step (online-e2e, demo-e2e, load-e2e, gateway-e2e, login-e2e, drift-export-e2e, rolling-regression-e2e, escalation-e2e, batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e or accounts-e2e) with only the setup it
 # needs, against the same checkpoint as the full workflow, so a fix to that
 # step can be tried in minutes instead of a full run. It reuses
 # tasks0-18/run-acceptance.sh unchanged except for its ONLY_STEPS filter (unset
 # in the full run, where every step runs as before). No `verify` job, no other
 # suite, no checklist evaluation: its result never counts as acceptance. The
-# task (Task 34: accounts-e2e; Task 35: apikeys-e2e; Task 36: auditlog-e2e; Task 37: usage-e2e; Task 38: batch-upload-e2e; Task 39A: escalation-e2e; Task 39B: rolling-regression-e2e; Task 39C: drift-export-e2e; Task 39D: login-e2e; Task 39E: batch-upload-e2e; Task 41: demo-e2e; Task 42: demo-e2e and load-e2e) still needs one full
+# task (Task 34: accounts-e2e; Task 35: apikeys-e2e; Task 36: auditlog-e2e; Task 37: usage-e2e; Task 38: batch-upload-e2e; Task 39A: escalation-e2e; Task 39B: rolling-regression-e2e; Task 39C: drift-export-e2e; Task 39D: login-e2e; Task 39E: batch-upload-e2e; Task 41: demo-e2e; Task 42: demo-e2e and load-e2e; Task 47: online-e2e and demo-e2e) still needs one full
 # fddp-task20-real-infra run with include_ae79 ticked and 0 FAIL.
 name: fddp-quick-test
 on:
@@ -15,13 +15,13 @@ on:
       step:
         description: "Harness step to try"
         type: choice
-        options: [demo-e2e, load-e2e, gateway-e2e, login-e2e, drift-export-e2e, rolling-regression-e2e, escalation-e2e, batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e, accounts-e2e]
-        default: demo-e2e  # the newest step (Task 41, r74; Task 43, r76: demo-repair; Task 44, r80: demo-limits; Task 45, r81: demo-settings; Task 46, r82: demo-library; Task 40, r83: demo-workspace; Task 42, r85: demo-health, and load-e2e)
+        options: [online-e2e, demo-e2e, load-e2e, gateway-e2e, login-e2e, drift-export-e2e, rolling-regression-e2e, escalation-e2e, batch-upload-e2e, usage-e2e, auditlog-e2e, apikeys-e2e, accounts-e2e]
+        default: online-e2e  # the newest step (Task 47, r87: online-e2e, and demo-delete in demo-e2e; Task 41, r74; Task 43, r76: demo-repair; Task 44, r80: demo-limits; Task 45, r81: demo-settings; Task 46, r82: demo-library; Task 40, r83: demo-workspace; Task 42, r85: demo-health, and load-e2e)
 permissions:
   contents: read
 jobs:
   quick-test:
-    if: inputs.step != 'demo-e2e' && inputs.step != 'load-e2e'
+    if: inputs.step != 'online-e2e' && inputs.step != 'demo-e2e' && inputs.step != 'load-e2e'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -143,4 +143,48 @@ jobs:
         with:
           name: fddp-quick-test-results
           path: ${{ runner.temp }}/demo-upload/
+          retention-days: 14
+
+  # Task 47: the online version, set up with its own command. Two parts on two machines at the same time.
+  quick-online:
+    if: inputs.step == 'online-e2e'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [use, backup]
+    runs-on: ubuntu-24.04-arm  # the free server has the same kind of processor
+    timeout-minutes: 150
+    steps:
+      - name: NOT AN ACCEPTANCE RUN
+        run: |
+          echo "::warning title=Quick test, not acceptance::Only online-e2e runs here; no checklist is evaluated. The task still needs one full fddp-task20-real-infra run with include_ae79 ticked and 0 FAIL."
+      - uses: actions/checkout@v4
+      - name: Package integrity
+        working-directory: FDDP_Task20_Real_Infra_Run_Package
+        run: sha256sum -c --quiet SHA256SUMS.txt
+      - name: Unpack the checkpoint
+        run: |
+          set -euo pipefail
+          zips=(FDDP_Task20_Real_Infra_Run_Package/inputs/feature-drift-platform-*.zip)
+          [ "${#zips[@]}" = 1 ] || { echo "expected one checkpoint zip"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/ckpt" && unzip -q "${zips[0]}" -d "$RUNNER_TEMP/ckpt"
+          echo "REPO=$RUNNER_TEMP/ckpt/feature-drift-platform" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_TEMP/online-out" >> "$GITHUB_ENV"
+      - name: Set the site up as its README says, and use it
+        run: bash tasks0-18/online-e2e.sh "$REPO" "$OUT" "${{ matrix.part }}"
+      - name: The result, step by step
+        if: always()
+        run: cat "$OUT/logs/online-${{ matrix.part }}.md" 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY" || true
+      - name: Stop anything left running (always)
+        if: always()
+        run: docker ps -aq --filter label=com.docker.compose.project=feature-drift | xargs -r docker rm -f >/dev/null 2>&1 || true
+      - name: Sanitize results (R-77)
+        if: always()
+        run: python3 -I tasks0-18/sanitize-results.py "$OUT" "$RUNNER_TEMP/online-upload" "$REPO"
+      - name: Upload sanitized results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fddp-quick-test-results-${{ matrix.part }}
+          path: ${{ runner.temp }}/online-upload/
           retention-days: 14
