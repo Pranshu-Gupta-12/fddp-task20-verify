@@ -1,5 +1,7 @@
 # PACKAGE_MANIFEST — FDDP_Task20_Real_Infra_Run_Package
 
+> **r90 (2026-12-30):** the gateway ends an unused connection before the program behind it does (see `CHANGELOG_r90.md`). Two settings and their tests are changed. The kits are unchanged. The checkpoint tree still has 906 files.
+
 > **r89 (2026-12-30):** one test of the online version no longer disturbs another (see `CHANGELOG_r89.md`). Only this test file is changed. The kits are unchanged. The checkpoint tree still has 906 files.
 
 > **r88 (2026-12-30):** what the first real runs of the online version and a search through all its files found (see `CHANGELOG_r88.md`). The launchers expect the MinIO build file as it is since r87. The kits are unchanged. The checkpoint tree still has 906 files.
@@ -169,7 +171,7 @@
 
 | File | SHA-256 | Origin |
 |---|---|---|
-| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `62dc9de200261a798f6ae9c61532f850fc26c8c84c7cd36022b1dec5c83ce7fe` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
+| `inputs/feature-drift-platform-task20-a2-applied-pending-verification.zip` | `99acfcd1b19c79cb157b6ec8ad97c0a2bef7886acb506ec62f00ff1ce7e33b39` | Task 20 checkpoint after Amendment A2 (452 files in r8; tree pinned in `runner/checkpoint-tree.sha256`) |
 | `inputs/alert-engine-real-infra-verification-kit.zip` | `5834299fdea28d3a09321c7e3b5a699ae8d71ed44e83ceab4bcef50ed63b381d` | Task 19 alert-engine kit, **unchanged** (Run A: AE-65 to AE-68 → AE-55; `aekit` also used by Run B) |
 | `inputs/audit-real-infra-verification-kit.zip` | `786cf386276ddb65763d8fc25ca5cea85185880de52e342b01277ecc37a2d5e5` | Task 19 audit kit with the r6 (S7) and r21 (S5) waiting fixes (optional AE-79 only) |
 

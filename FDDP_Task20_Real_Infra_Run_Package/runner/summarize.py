@@ -42,7 +42,7 @@ import sys
 from datetime import datetime, timezone
 
 TASK20_CHECKPOINT = ("feature-drift-platform-task20-a2-applied-pending-verification.zip",
-                     "62dc9de200261a798f6ae9c61532f850fc26c8c84c7cd36022b1dec5c83ce7fe")
+                     "99acfcd1b19c79cb157b6ec8ad97c0a2bef7886acb506ec62f00ff1ce7e33b39")
 TASK19_CHECKPOINT = ("feature-drift-platform-task19-implemented-pending-verification.zip",
                      "480a9e66cd550f94e950d74d79b52239e28b3f760f03d0db897f101396e54b19")
 

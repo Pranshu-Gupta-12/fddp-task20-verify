@@ -44,7 +44,7 @@ c398d3599304771cfa35e6b5d7edc54f008775a321762017eb6b0a267c5483f2  ./feature-drif
 edcbb923f8a535a35fb309942e6867edbdd0879ad652607266051e3714e9c782  ./feature-drift-platform/apps/alert-rule-service/validation_test.go
 a5d380522ae61813e192765a2c86fac79e032a23b83d48fd18e2eed3cb565139  ./feature-drift-platform/apps/api-gateway/Dockerfile
 86b2e7d11192fbf5a7100d24e391149384a267c09342286ef9a6a914aadd1105  ./feature-drift-platform/apps/api-gateway/README.md
-c68322a26624f2233c0ce1bc5adfacf83d284614cdb12d99ed3d67839bb14a14  ./feature-drift-platform/apps/api-gateway/accounts.go
+dfd49b2654b2a25318805c210a73d3ed1c2503b613e86c275ed501381be1d267  ./feature-drift-platform/apps/api-gateway/accounts.go
 46689b40b65d2b64b4cc88892fde31c14d7f0962bcd1a64d64325b873405ae18  ./feature-drift-platform/apps/api-gateway/accounts_e2e_test.go
 b77164589cc250ac19119a1f6825d2f0690a780fd97ef05329ee62fef2be1a4f  ./feature-drift-platform/apps/api-gateway/accounts_test.go
 1665a196935c5538dcba22f0e7e3d23f50ef7ef54df2abd539e65e16422ad7a2  ./feature-drift-platform/apps/api-gateway/apikeys_e2e_test.go
@@ -56,8 +56,8 @@ feac1de2b461e2534c71c2a69dae14f2928126256a9978d65072eac3fae08e21  ./feature-drif
 21e01878f46fd58ff17bf7fffba3d122e82297cbdc404cbc295acdcfdfca1817  ./feature-drift-platform/apps/api-gateway/check_test.go
 0a80ba103fd45b4479b9ac2a9430064f9e3b8262842405ca4aaacb4ff637b6cd  ./feature-drift-platform/apps/api-gateway/config.go
 895f983020504be97573235d0092ec54b53bb9503383dd5d60d9e479be98ae34  ./feature-drift-platform/apps/api-gateway/driftexport_e2e_test.go
-a8460cdbb0a3f460ad94a49cb804e665641cc1204ee8ad3ee13993c44af9fab1  ./feature-drift-platform/apps/api-gateway/envoy/envoy.yaml
-9e8a2e4f757fa9825b5fb6ce8af6ec551b0ee657bc2d9b655c157a7daffd5fa3  ./feature-drift-platform/apps/api-gateway/envoy_config_test.go
+1093feeb479143e7f6d9fd8b702293c6b9ea377ed977831ae823ceec16709ebf  ./feature-drift-platform/apps/api-gateway/envoy/envoy.yaml
+2402a36b50bbf920e0d9be5c7614e956f3ce647b60436689e5aff451a34b78c9  ./feature-drift-platform/apps/api-gateway/envoy_config_test.go
 d560f6169b812e69abc3edf28d1952033c0258969d5b49a9cb26acb07ed7489c  ./feature-drift-platform/apps/api-gateway/gateway_e2e_test.go
 3af17ac3bce647593807d88792f449d507971fe198027e31672f103b1910d420  ./feature-drift-platform/apps/api-gateway/go.mod
 fb0183fe2835a3b75f224e17f5e51d80f935bf738e3ae9cfc688a636aa2c787c  ./feature-drift-platform/apps/api-gateway/go.sum
