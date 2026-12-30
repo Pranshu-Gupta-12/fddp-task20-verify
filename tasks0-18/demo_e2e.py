@@ -667,7 +667,8 @@ def holds(tenant):
                                "AND NOT a.attisdropped AND c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')")
         found.update(x.split("=") for x in inside(*psql, " UNION ALL ".join(f"SELECT '{t}=' || count(*) FROM {t} WHERE tenant_id::text = '{tenant}'" for t in tables)))
     found = {t: int(n) for t, n in found.items()}
-    return dict(found, files=len(inside("minio", "find", "/data", "-type", "f", "-path", f"*{tenant}*")))
+    # Not where the storage keeps what it is just writing: a file that disappears there would end the search with an error.
+    return dict(found, files=len(inside("minio", "find", "/data", "-path", "/data/.minio.sys", "-prune", "-o", "-type", "f", "-path", f"*{tenant}*", "-print")))
 
 
 def delete_workspace():
@@ -718,7 +719,7 @@ def delete_workspace():
     left = {k: n for k, n in holds(mine).items() if n}
     if left:
         fail(f"left of the workspace: {left}")
-    refused = b.once("GET", SITE + "/auth/session").status, predict(1).status
+    refused = b.once("GET", SITE + "/v1/tenant").status, predict(1).status
     if refused != (401, 401):
         fail(f"its person and its key get {refused}")
     c = Browser()

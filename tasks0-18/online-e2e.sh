@@ -107,6 +107,7 @@ prepare() {  # the computer, the repository as on GitHub, the server's copy of i
     "$ONLINE_DOCKER" image prune -af > /dev/null; echo "after making room the disk is $(full) % full"
   fi
   docker version --format 'Docker {{.Server.Version}} on {{.Server.Arch}}' && docker compose version || return 1
+  echo "ports 80 and 443 before the site: $(sudo ss -Hltnp 'sport = :80 or sport = :443' | tr -s ' ' || true)"  # GitHub has a program there on some computers
   certificates || return 1
   sudo cp "$T/ca.crt" /usr/local/share/ca-certificates/feature-drift-test.crt && sudo update-ca-certificates || return 1
   sudo ip route add local "$ONLINE_VISITORS" dev lo || return 1  # the visitors' addresses are this computer's
@@ -148,9 +149,9 @@ running() {  # every part runs, none fails again and again, and only the front d
   want 0 "$PARTS of $PARTS parts run." site status
   bad=$(ours -q | xargs docker inspect -f '{{.Name}} {{.RestartCount}} {{.State.OOMKilled}}' | awk '$2 > 3 || $3 == "true"')
   [ -z "$bad" ] || { echo "stopped again and again, or had too little memory: $bad"; return 1; }
-  open=$(ours --format '{{.Ports}}' | tr ',' '\n' | sed 's/^ *//' | grep -E '^(0\.0\.0\.0|\[::\]|::):' | sort -u | tr '\n' ' ')
+  open=$(ours --format '{{.Ports}}' | tr ',' '\n' | sed 's/^ *//' | grep -e '->' | grep -v '^127\.0\.0\.1:' | sort -u | tr '\n' ' ')
   echo "open to other computers: $open"
-  [ "$open" = "0.0.0.0:443->443/tcp 0.0.0.0:80->80/tcp " ]
+  [ "$open" = "$ONLINE_SERVER:443->443/tcp $ONLINE_SERVER:80->80/tcp " ]
 }
 
 keep_logs() {  # keep_logs <when>: what the parts wrote, before they are replaced
@@ -230,12 +231,13 @@ stop_start() {
 
 restart() {  # the README: after a restart of the server the site starts by itself
   sudo systemctl restart docker || return 1
-  local t0=$SECONDS
-  until site status > "$W/status" 2>&1; do
+  local t0=$SECONDS good=0 back
+  until [ "$good" = 3 ]; do  # like `site start`: a part that stops again and again also runs now and then
+    if site status > "$W/status" 2>&1; then [ "$good" -gt 0 ] || back=$((SECONDS - t0)); good=$((good + 1)); else good=0; fi
     [ $((SECONDS - t0)) -lt 600 ] || { cat "$W/status"; echo "not back after 10 minutes"; return 1; }
     sleep 5
   done
-  cat "$W/status"; echo "back after $((SECONDS - t0)) seconds, without a command"
+  cat "$W/status"; echo "back after $back seconds, without a command"
 }
 
 crowd() {  # the front door counts in its memory: after a restart it begins again

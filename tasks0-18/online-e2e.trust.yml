@@ -1,7 +1,10 @@
 # online-e2e.trust.yml (Task 47): the test's own certificate authority, for online-e2e.sh. A computer without a
 # public address gets no real certificate. Caddy makes its certificates with this authority, and every program
-# that opens an https address or sends an e-mail trusts it beside the public ones. Nothing else is changed, but
-# for the age at which an account that nobody confirmed is deleted: a test cannot wait 7 days.
+# that opens an https address or sends an e-mail trusts it beside the public ones. Two more things are changed:
+# the age at which an account that nobody confirmed is deleted, because a test cannot wait 7 days, and the
+# addresses of the front door. Some of GitHub's computers have a program of their own on 127.0.0.2:443
+# (github.com/actions/runner-images/issues/15496), and beside it nothing can open 0.0.0.0:443. So the door opens
+# on the two addresses that the test uses; that the site's own file opens all of them is a test of its folder.
 x-files: &files ["${ONLINE_TEST_FILES:?}:/test:ro"]
 x-trust: &trust
   environment: { SSL_CERT_FILE: /test/ca.crt }
@@ -9,6 +12,7 @@ x-trust: &trust
 
 services:
   caddy:
+    ports: !override ["127.0.0.1:80:80", "127.0.0.1:443:443", "${ONLINE_SERVER:?}:80:80", "${ONLINE_SERVER:?}:443:443"]
     environment:
       CADDY_GLOBAL_OPTIONS: |
         local_certs

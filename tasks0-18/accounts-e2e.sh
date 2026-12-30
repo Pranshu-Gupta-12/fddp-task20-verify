@@ -78,13 +78,15 @@ docker run -d --name "$KC_NAME" --network host -v "$THEME:/opt/keycloak/themes/f
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD="$KC_ADMIN_PW" \
   "$KEYCLOAK_IMAGE" start-dev --http-port=18181 --http-management-port=19181 >/dev/null || fail "start Keycloak"
 wait_for 240 "Keycloak serving discovery ($KEYCLOAK_IMAGE)" curl -sf "$KC/realms/master/.well-known/openid-configuration"
-env KC="$KC" KC_ADMIN_PW="$KC_ADMIN_PW" REALM="$REALM" ORIGIN="$ORIGIN" DASHBOARD_SECRET="$DASH_SECRET" ACCOUNTS_SECRET="$ACC_SECRET" \
+set_up_realm() {  # every run applies its settings, so both runs below must have the same ones
+  env KC="$KC" KC_ADMIN_PW="$KC_ADMIN_PW" REALM="$REALM" ORIGIN="$ORIGIN" DASHBOARD_SECRET="$DASH_SECRET" ACCOUNTS_SECRET="$ACC_SECRET" \
     VERIFY_EMAIL=false ACCESS_TOKEN_LIFESPAN=60 LOGIN_THEME=fddp \
-    "$PY" -I "$R/tools/local-dev-stack/keycloak/setup_realm.py" > logs/setup-realm.log 2>&1 || { cat logs/setup-realm.log; fail "set up the realm"; }
+    "$PY" -I "$R/tools/local-dev-stack/keycloak/setup_realm.py"
+}
+set_up_realm > logs/setup-realm.log 2>&1 || { cat logs/setup-realm.log; fail "set up the realm"; }
 cat logs/setup-realm.log
 # a second run changes nothing: it applies the same settings again
-env KC="$KC" KC_ADMIN_PW="$KC_ADMIN_PW" REALM="$REALM" ORIGIN="$ORIGIN" DASHBOARD_SECRET="$DASH_SECRET" ACCOUNTS_SECRET="$ACC_SECRET" \
-    "$PY" -I "$R/tools/local-dev-stack/keycloak/setup_realm.py" | grep -q "exists; its settings are applied again" || fail "setup_realm.py is not idempotent"
+set_up_realm | grep -q "exists; its settings are applied again" || fail "setup_realm.py is not idempotent"
 # r54: the client requires PKCE S256, so the page is asked for as the gateway does (state, nonce, challenge);
 # run #54 asked without them, got 400 and read an empty page.
 CHALLENGE=$(head -c 32 /dev/urandom | openssl dgst -sha256 -binary | base64 | tr '+/' '-_' | tr -d '=')

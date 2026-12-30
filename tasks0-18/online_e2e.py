@@ -595,9 +595,9 @@ def version(c):
     return f"/v1/models/{c['model']}/versions/{c['version']}"
 
 
-def result(b, c, feature, began):
-    """The drift result of the 5 minutes that began then, or None."""
-    series = b.api(version(c) + "/drift?" + urllib.parse.urlencode({"window": "24h", "feature_name": feature, "metric_type": "psi"}))
+def result(b, c, feature, began, metric="psi"):
+    """The drift result of the 5 minutes that began then, or None. PSI is for numbers only."""
+    series = b.api(version(c) + "/drift?" + urllib.parse.urlencode({"window": "24h", "feature_name": feature, "metric_type": metric}))
     return next((p for s in series for p in s["points"] if datetime.fromisoformat(p["window_start"]).timestamp() == began), None)
 
 
@@ -629,8 +629,8 @@ def stored(tenant):
 
 
 def files(tenant):
-    """Every stored file of a workspace, with its checksum."""
-    out = inside("minio", "sh", "-c", f"find /data -type f -path '*{tenant}*' ! -path '*/.minio.sys/*' -exec sha256sum {{}} +")
+    """Every stored file of a workspace, with its checksum. One that is deleted at this moment is not there."""
+    out = inside("minio", "sh", "-c", f"find /data -type f -path '*{tenant}*' ! -path '*/.minio.sys/*' -exec sha256sum {{}} + || true")
     return {path: digest for digest, path in (line.split(None, 1) for line in out.splitlines())}
 
 
@@ -642,8 +642,20 @@ def state(b, c):
     found["counted predictions"] = b.api("/v1/usage")["predictions_ingested"]
     found["stored predictions and answers"] = stored(c["tenant"])
     found["stored files"] = files(c["tenant"])
+    check(len(found["stored files"]) > 2, f"the stored files: {found['stored files']}")
     found["activity"] = [x["id"] for x in b.api("/v1/audit-log?page_size=200")]
     return found
+
+
+def difference(was, now):
+    """Only what is different of two values, so that a message can show it."""
+    if isinstance(was, dict) and isinstance(now, dict):
+        return {k: difference(was.get(k), now.get(k)) for k in {**was, **now} if was.get(k) != now.get(k)}
+    if isinstance(was, list) and isinstance(now, list):
+        if len(was) == len(now):
+            return [difference(a, b) for a, b in zip(was, now) if a != b]
+        return {"gone": [x for x in was if x not in now], "new": [x for x in now if x not in was]}
+    return f"{was} became {now}"
 
 
 def same(b, c):
@@ -652,7 +664,7 @@ def same(b, c):
     lost = set(was.pop("activity")) - set(now.pop("activity"))
     check(not lost, f"{len(lost)} entries of the activity log are lost")
     for what in was:
-        check(now[what] == was[what], f"{what} is not as it was: {json.dumps(was[what])[:700]} became {json.dumps(now[what])[:700]}")
+        check(now[what] == was[what], f"{what} is not as it was: {json.dumps(difference(was[what], now[what]))[:1400]}")
     check(len(alert_mails(c["alerts_to"])) == 1, f"the alert was e-mailed {len(alert_mails(c['alerts_to']))} times")
     return len(was) + 1
 
@@ -750,7 +762,7 @@ def company():
     r = send(c, "/v1/ground-truth", event_id=sent[0][0], labels={"is_fraud": True})
     check(r.status == 202, f"a correct answer that is sent later: {r.status} {r.body[:200]}")
     changed = until(WINDOW + 240, "the drift result", lambda: result(b, c, "amount", began))
-    calm = until(60, "the result of the other feature", lambda: result(b, c, "city", began))
+    calm = until(60, "the result of the other feature", lambda: result(b, c, "city", began, "js_divergence"))
     check(changed["sample_count"] == calm["sample_count"] == 400 and changed["value"] > LIMIT > 0.1 > calm["value"], f"the results: amount {changed}, city {calm}")
     alerts = until(120, "the alert", lambda: b.api(f"/v1/alerts?model_id={c['model']}")["alerts"])
     check([(a["feature_name"], a["status"]) for a in alerts] == [("amount", "new")], f"the alerts: {alerts}")
@@ -865,7 +877,7 @@ e = os.environ
 with s3_filesystem(e["ARCHIVE_S3_ENDPOINT"], "us-east-1", e["ARCHIVE_S3_ACCESS_KEY_ID"], e["ARCHIVE_S3_SECRET_ACCESS_KEY"]).open_output_stream(f"{e['ARCHIVE_BUCKET']}/tenant_id={sys.argv[1]}/{sys.argv[2]}") as f:
     f.write(b"old")
 """, c["tenant"], path)
-    check(len(files(c["tenant"])) == len(before) + 1, "the old file is not there")
+    check(len(files(c["tenant"])) > len(before), "the old file is not there")  # one or two: the storage keeps what was sent in parts beside its description
     accounts = lambda email: int(inside("postgres", "psql", "-U", "fddp_owner", "-d", "keycloak", "-XtAc", f"SELECT count(*) FROM user_entity WHERE email = '{email}'"))
     never = new_person("never")
     register(Browser(), never)
@@ -905,8 +917,8 @@ def delete_workspace():
     check("The workspace is deleted. Nothing of it was found afterwards." in said, f"the command said: {said[-800:]}")
     left = {k: n for k, n in holds(c["tenant"]).items() if n}
     check(not left, f"left of the workspace: {left}")
-    got = b.once("GET", SITE + "/auth/session").status, send(c, "/v1/predictions", events=[{"features": row(50), "prediction": {"is_fraud": False}}]).status
-    check(got == (401, 401), f"its person and its key get {got}")
+    got = b.once("GET", SITE + "/v1/tenant").status, send(c, "/v1/predictions", events=[{"features": row(50), "prediction": {"is_fraud": False}}]).status
+    check(got == (401, 401), f"its person, who was signed in, and its key get {got}")
     for who in (c, c["colleague"]):
         check("Wrong e-mail address or password." in sign_in(Browser(), who["email"], who["password"]).text(), "a deleted account can still sign in")
     now = holds(other)
